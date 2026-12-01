@@ -1,9 +1,11 @@
 import { createClient } from "@/lib/supabase/server";
+import { fetchOverlappingLessons } from "@/lib/server/schedule-lessons";
 import { materializeLessons, getPolicy } from "@/lib/server/scheduling";
 import {
   addDays,
   startOfWeek,
   toLocalDateString,
+  zonedTimeToUtc,
   earnsMakeupCredit,
   creditIsValid,
   oneToOne,
@@ -37,60 +39,66 @@ export default async function SchedulePage({
     week && /^\d{4}-\d{2}-\d{2}$/.test(week) ? week : today
   );
   const weekEnd = addDays(weekStart, 6);
+  const weekStartUtc = zonedTimeToUtc(weekStart, "00:00", policy.timezone).toISOString();
+  const weekEndUtc = zonedTimeToUtc(addDays(weekStart, 7), "00:00", policy.timezone).toISOString();
 
   // Materialize the visible week plus the standard forward horizon
   const matFrom = weekStart < today ? weekStart : today;
   const matTo = weekEnd > addDays(today, 56) ? weekEnd : addDays(today, 56);
   await materializeLessons(supabase, user.id, matFrom, matTo);
 
-  const [lessonsRes, slotsRes, studentsRes, attendanceRes, redeemedRes, eventsRes] =
-    await Promise.all([
-      supabase
-        .from("lessons")
-        .select(
-          `id, student_id, slot_id, lesson_date, starts_at, duration_minutes, makeup_for, is_home_visit, rescheduled_from_date,
-           students ( name ),
-           attendance!lesson_id ( id, status, notice_at ),
-           lesson_notes ( body, private_body, shared_with_parent, emailed_at )`
-        )
-        .eq("teacher_id", user.id)
-        .gte("lesson_date", weekStart)
-        .lte("lesson_date", weekEnd)
-        .order("starts_at"),
-      supabase
-        .from("lesson_slots")
-        .select("*, students ( name )")
-        .eq("teacher_id", user.id)
-        .order("day_of_week")
-        .order("start_time"),
-      supabase
-        .from("students")
-        .select("id, name")
-        .eq("teacher_id", user.id)
-        .order("name"),
-      // All non-attended attendance rows — make-up credit candidates
-      supabase
-        .from("attendance")
-        .select(
-          "id, status, notice_at, marked_at, lessons!lesson_id ( id, student_id, starts_at, duration_minutes, teacher_id, students ( name ) )"
-        )
-        .neq("status", "attended"),
-      // Which credits are already redeemed by a make-up lesson
-      supabase
-        .from("lessons")
-        .select("makeup_for")
-        .eq("teacher_id", user.id)
-        .not("makeup_for", "is", null),
-      supabase
-        .from("events")
-        .select("id, title, location, starts_at, ends_at")
-        .eq("teacher_id", user.id)
-        .gte("starts_at", `${addDays(weekStart, -1)}T00:00:00.000Z`)
-        .lte("starts_at", `${addDays(weekEnd, 2)}T00:00:00.000Z`)
-        .order("starts_at"),
-    ]);
+  const [
+    lessons,
+    slotsRes,
+    studentsRes,
+    attendanceRes,
+    redeemedRes,
+    timedEventsRes,
+    pointEventsRes,
+  ] = await Promise.all([
+    fetchOverlappingLessons(supabase, user.id, weekEndUtc, weekStartUtc),
+    supabase
+      .from("lesson_slots")
+      .select("*, students ( name )")
+      .eq("teacher_id", user.id)
+      .order("day_of_week")
+      .order("start_time"),
+    supabase
+      .from("students")
+      .select("id, name")
+      .eq("teacher_id", user.id)
+      .order("name"),
+    // All non-attended attendance rows — make-up credit candidates
+    supabase
+      .from("attendance")
+      .select(
+        "id, status, notice_at, marked_at, lessons!lesson_id ( id, student_id, starts_at, duration_minutes, teacher_id, students ( name ) )"
+      )
+      .neq("status", "attended"),
+    // Which credits are already redeemed by a make-up lesson
+    supabase
+      .from("lessons")
+      .select("makeup_for")
+      .eq("teacher_id", user.id)
+      .not("makeup_for", "is", null),
+    supabase
+      .from("events")
+      .select("id, title, location, starts_at, ends_at")
+      .eq("teacher_id", user.id)
+      .lt("starts_at", weekEndUtc)
+      .gt("ends_at", weekStartUtc)
+      .order("starts_at"),
+    supabase
+      .from("events")
+      .select("id, title, location, starts_at, ends_at")
+      .eq("teacher_id", user.id)
+      .gte("starts_at", weekStartUtc)
+      .lt("starts_at", weekEndUtc)
+      .is("ends_at", null)
+      .order("starts_at"),
+  ]);
 
-  const weekLessons: WeekLesson[] = (lessonsRes.data ?? []).map((l) => {
+  const lessonCandidates: WeekLesson[] = lessons.map((l) => {
     const att = oneToOne(l.attendance as { id: string; status: AttendanceStatus; notice_at: string | null }[] | null);
     const note = oneToOne(
       l.lesson_notes as {
@@ -123,7 +131,18 @@ export default async function SchedulePage({
     };
   });
 
-  const weekEvents = (eventsRes.data ?? [])
+  const gridLessons = lessonCandidates.filter((lesson) => {
+    const startsAtMs = Date.parse(lesson.startsAt);
+    return (
+      startsAtMs < Date.parse(weekEndUtc) &&
+      startsAtMs + lesson.durationMinutes * 60_000 > Date.parse(weekStartUtc)
+    );
+  });
+  const attendanceLessons = lessonCandidates.filter(
+    (lesson) => lesson.lessonDate >= weekStart && lesson.lessonDate <= weekEnd
+  );
+
+  const weekEvents = [...(timedEventsRes.data ?? []), ...(pointEventsRes.data ?? [])]
     .map((e) => ({
       id: e.id,
       title: e.title,
@@ -132,7 +151,7 @@ export default async function SchedulePage({
       endsAt: e.ends_at as string | null,
       localDate: formatEventDateKey(e.starts_at, policy.timezone),
     }))
-    .filter((e) => e.localDate >= weekStart && e.localDate <= weekEnd);
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id));
 
   const redeemed = new Set(
     (redeemedRes.data ?? []).map((l) => l.makeup_for as string)
@@ -189,14 +208,14 @@ export default async function SchedulePage({
         weekStart={weekStart}
         today={today}
         timezone={policy.timezone}
-        lessons={weekLessons}
+        lessons={gridLessons}
         events={weekEvents}
         students={studentsRes.data ?? []}
         durationOptions={policy.lesson_duration_options}
         cancellationWindowHours={policy.cancellation_window_hours}
       />
 
-      <BulkAttendancePanel lessons={weekLessons} timezone={policy.timezone} />
+      <BulkAttendancePanel lessons={attendanceLessons} timezone={policy.timezone} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-8">
         <div className="space-y-6">
