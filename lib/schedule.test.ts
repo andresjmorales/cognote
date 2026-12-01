@@ -12,6 +12,7 @@ import {
   creditIsValid,
   formatLessonTime,
   formatLessonDate,
+  formatWallClockTime,
   oneToOne,
   resolveStudentCancelNoticeAt,
   DEFAULT_POLICY,
@@ -277,6 +278,14 @@ describe("display formatting", () => {
   it("formats lesson time in the studio timezone", () => {
     expect(formatLessonTime("2026-07-07T21:00:00.000Z", CHICAGO)).toBe("4:00 PM");
     expect(formatLessonTime("2026-01-13T22:00:00.000Z", CHICAGO)).toBe("4:00 PM");
+  });
+
+  it("formats a 24-hour wall time as 12-hour clock text", () => {
+    expect(formatWallClockTime("00:00")).toBe("12:00 AM");
+    expect(formatWallClockTime("09:05")).toBe("9:05 AM");
+    expect(formatWallClockTime("12:00")).toBe("12:00 PM");
+    expect(formatWallClockTime("16:30")).toBe("4:30 PM");
+    expect(formatWallClockTime("23:45")).toBe("11:45 PM");
   });
 
   it("formats lesson dates short and long", () => {

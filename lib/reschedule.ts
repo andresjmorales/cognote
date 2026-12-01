@@ -1,4 +1,8 @@
-import { isDateString, zonedTimeToUtc } from "@/lib/schedule";
+import {
+  isDateString,
+  toLocalDateString,
+  zonedTimeToUtc,
+} from "@/lib/schedule";
 
 export interface LessonMoveInput {
   date?: string;
@@ -39,6 +43,18 @@ export function localTimeInput(startsAt: string, timeZone: string): string {
   return `${get("hour")}:${get("minute")}`;
 }
 
+export function localTimeExists(
+  date: string,
+  time: string,
+  timeZone: string
+): boolean {
+  const utc = zonedTimeToUtc(date, time, timeZone);
+  return (
+    toLocalDateString(utc, timeZone) === date &&
+    localTimeInput(utc.toISOString(), timeZone) === time
+  );
+}
+
 export function planLessonMove(
   input: LessonMoveInput,
   lesson: MovableLesson,
@@ -70,8 +86,12 @@ export function planLessonMove(
   }
 
   if (input.date !== undefined || input.time !== undefined) {
-    const time = input.time ?? localTimeInput(lesson.starts_at, timeZone);
-    patch.starts_at = zonedTimeToUtc(nextDate, time, timeZone).toISOString();
+    const resolvedTime =
+      input.time ?? localTimeInput(lesson.starts_at, timeZone);
+    if (!localTimeExists(nextDate, resolvedTime, timeZone)) {
+      return { ok: false, error: "That local time does not exist on this date" };
+    }
+    patch.starts_at = zonedTimeToUtc(nextDate, resolvedTime, timeZone).toISOString();
   }
 
   if (dateChanged && lesson.slot_id) {

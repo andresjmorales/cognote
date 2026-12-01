@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  localTimeExists,
   localTimeInput,
   planLessonMove,
   rescheduleSkipKeys,
@@ -17,10 +18,35 @@ const slotLesson: MovableLesson = {
   rescheduled_from_date: null,
 };
 
+const gapLesson: MovableLesson = {
+  ...slotLesson,
+  lesson_date: "2026-03-08",
+  starts_at: "2026-03-08T08:30:00.000Z",
+};
+
+const missingLocalTime = {
+  ok: false,
+  error: "That local time does not exist on this date",
+} as const;
+
 describe("localTimeInput", () => {
   it("renders the wall-clock time in the studio zone as HH:mm", () => {
     expect(localTimeInput("2026-07-07T21:00:00.000Z", CHICAGO)).toBe("16:00");
     expect(localTimeInput("2026-01-13T22:00:00.000Z", CHICAGO)).toBe("16:00");
+  });
+});
+
+describe("localTimeExists", () => {
+  it("rejects a wall-clock time in the spring-forward gap", () => {
+    expect(localTimeExists("2026-03-08", "02:30", CHICAGO)).toBe(false);
+  });
+
+  it("accepts a normal wall-clock time after the spring-forward gap", () => {
+    expect(localTimeExists("2026-03-08", "03:30", CHICAGO)).toBe(true);
+  });
+
+  it("accepts an ambiguous wall-clock time during fall-back", () => {
+    expect(localTimeExists("2026-11-01", "01:30", CHICAGO)).toBe(true);
   });
 });
 
@@ -141,6 +167,52 @@ describe("move edge cases", () => {
     startsAt: string,
     durationMinutes: number
   ) => ({ studentId, startsAt, durationMinutes });
+
+  it("rejects a same-day move into the spring-forward gap", () => {
+    expect(planLessonMove({ time: "02:30" }, gapLesson, CHICAGO)).toEqual(
+      missingLocalTime
+    );
+  });
+
+  it("rejects an explicit date and time in the spring-forward gap", () => {
+    expect(
+      planLessonMove(
+        { date: "2026-03-08", time: "02:30" },
+        slotLesson,
+        CHICAGO
+      )
+    ).toEqual(missingLocalTime);
+  });
+
+  it("rejects a date-only move that preserves a nonexistent local time", () => {
+    const beforeGap: MovableLesson = {
+      ...slotLesson,
+      lesson_date: "2026-03-07",
+      starts_at: "2026-03-07T08:30:00.000Z",
+    };
+    expect(planLessonMove({ date: "2026-03-08" }, beforeGap, CHICAGO)).toEqual(
+      missingLocalTime
+    );
+  });
+
+  it("accepts a normal local time on the spring-forward date", () => {
+    const plan = planLessonMove(
+      { date: "2026-03-08", time: "03:30" },
+      slotLesson,
+      CHICAGO
+    );
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(plan.patch.starts_at).toBe("2026-03-08T08:30:00.000Z");
+  });
+
+  it("allows a duration-only move on the spring-forward date", () => {
+    const plan = planLessonMove({ durationMinutes: 45 }, gapLesson, CHICAGO);
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(plan.patch.duration_minutes).toBe(45);
+    expect("starts_at" in plan.patch).toBe(false);
+  });
 
   it("recomputes the instant across a DST boundary", () => {
     // 2026-03-05 is CST (UTC-6); 2026-03-12 is CDT (UTC-5) after spring-forward.
