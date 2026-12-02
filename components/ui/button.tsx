@@ -10,7 +10,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variantClasses: Record<Variant, string> = {
   primary:
-    "bg-primary text-white hover:bg-primary-dark focus:ring-primary/40",
+    "bg-primary text-primary-contrast hover:bg-primary-dark focus:ring-primary/40",
   secondary:
     "bg-surface text-foreground border border-border hover:bg-surface-dim focus:ring-primary/20",
   ghost:
@@ -22,7 +22,7 @@ const variantClasses: Record<Variant, string> = {
   warning:
     "bg-warning text-foreground hover:bg-warning/90 focus:ring-warning/40",
   error:
-    "bg-error text-white hover:bg-error/90 focus:ring-error/40",
+    "bg-error text-error-contrast hover:bg-error/90 focus:ring-error/40",
 };
 
 const sizeClasses: Record<Size, string> = {

@@ -11,16 +11,23 @@ import {
 } from "react";
 
 type ToastVariant = "success" | "error" | "info";
+type ToastAction = { label: string; onAction: () => void };
+type ToastOptions = { action?: ToastAction; ttlMs?: number };
 
 type ToastItem = {
   id: number;
   message: string;
   variant: ToastVariant;
+  action?: ToastAction;
 };
 
 type ToastContextValue = {
   /** Show a transient notification. Errors stay on screen longer. */
-  showToast: (message: string, variant?: ToastVariant) => void;
+  showToast: (
+    message: string,
+    variant?: ToastVariant,
+    options?: ToastOptions
+  ) => void;
 };
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -34,8 +41,8 @@ export function useToast(): ToastContextValue {
 }
 
 const VARIANT_CLASSES: Record<ToastVariant, string> = {
-  success: "bg-primary text-white",
-  error: "bg-error text-white",
+  success: "bg-primary text-primary-contrast",
+  error: "bg-error text-error-contrast",
   info: "bg-foreground text-surface",
 };
 
@@ -51,10 +58,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const showToast = useCallback(
-    (message: string, variant: ToastVariant = "success") => {
+    (
+      message: string,
+      variant: ToastVariant = "success",
+      options?: ToastOptions
+    ) => {
       const id = nextId.current++;
-      setToasts((current) => [...current, { id, message, variant }]);
-      const ttl = variant === "error" ? ERROR_TTL_MS : SUCCESS_TTL_MS;
+      setToasts((current) => [
+        ...current,
+        { id, message, variant, action: options?.action },
+      ]);
+      const defaultVariantTtl =
+        variant === "error" ? ERROR_TTL_MS : SUCCESS_TTL_MS;
+      const ttl = options?.ttlMs ?? defaultVariantTtl;
       setTimeout(() => dismiss(id), ttl);
     },
     [dismiss]
@@ -74,6 +90,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               className={`flex items-center gap-3 max-w-sm px-4 py-2 rounded-lg shadow-lg text-sm animate-[fadeIn_0.2s] ${VARIANT_CLASSES[toast.variant]}`}
             >
               <span className="min-w-0 break-words">{toast.message}</span>
+              {toast.action && (
+                <button
+                  type="button"
+                  className="shrink-0 opacity-70 hover:opacity-100 font-semibold cursor-pointer"
+                  onClick={() => {
+                    if (toast.action) {
+                      toast.action.onAction();
+                      dismiss(toast.id);
+                    }
+                  }}
+                >
+                  {toast.action.label}
+                </button>
+              )}
               <button
                 type="button"
                 aria-label="Dismiss"

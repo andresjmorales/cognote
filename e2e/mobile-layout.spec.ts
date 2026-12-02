@@ -1,5 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
 import { signInAsTeacher } from "./helpers/auth";
+import {
+  cleanupScheduleFixtures,
+  createFixtureLesson,
+  createScheduleFixture,
+} from "./helpers/schedule";
+import { addDays } from "../lib/schedule";
 
 const MOBILE_WIDTHS = [320, 360, 375, 412];
 
@@ -7,6 +13,36 @@ function overflowOf(page: Page) {
   return page.evaluate(() => {
     const el = document.scrollingElement ?? document.documentElement;
     return el.scrollWidth - el.clientWidth;
+  });
+}
+
+async function selectTodayOnMobileStrip(page: Page, timeZone: string) {
+  const weekday = new Intl.DateTimeFormat("en-US", {
+    weekday: "short",
+    timeZone,
+  }).format(new Date());
+  const isoToday = new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone,
+  }).format(new Date());
+  const [, month, day] = isoToday.split("-");
+  await page
+    .getByTestId("mobile-day-strip")
+    .getByRole("button", {
+      name: new RegExp(`^${weekday} ${Number(month)}/${Number(day)}\\b`),
+    })
+    .click();
+}
+
+async function openCalendar(page: Page) {
+  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+  await page.waitForFunction(() => {
+    const scroller = document.querySelector<HTMLElement>(
+      '[data-testid="week-grid-scroll"]'
+    );
+    return scroller?.dataset.scrollReady === "true";
   });
 }
 
@@ -27,6 +63,158 @@ test.describe("mobile layout", () => {
       expect(overflow, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(
         1
       );
+
+      // Agenda is the default; the Week grid must fit the same phone widths.
+      await openCalendar(page);
+      expect(
+        await overflowOf(page),
+        `week grid horizontal overflow at ${width}px`
+      ).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test("week grid shows one selected day at 412px without page overflow", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 412, height: 915 });
+    await signInAsTeacher(page);
+    await page.goto("/schedule");
+    await openCalendar(page);
+
+    const calendarView = page.getByTestId("calendar-view");
+    await expect(calendarView).toBeVisible();
+    await expect(page.getByTestId("mobile-day-strip")).toBeVisible();
+
+    // Mobile keeps Today and the week summary in the toolbar; the separate
+    // summary line below the grid is desktop-only.
+    await expect(page.getByTestId("week-summary-mobile")).toBeVisible();
+    await expect(page.getByTestId("week-summary-mobile")).toContainText(
+      /lesson/
+    );
+    await expect(page.getByTestId("week-summary")).toBeHidden();
+
+    // Below md the grid renders one full-width day, not a 980px scroller.
+    await expect(page.locator("[data-grid-day]:visible")).toHaveCount(1);
+
+    const pageMetrics = await page.evaluate(() => {
+      const element = document.scrollingElement ?? document.documentElement;
+      return {
+        scrollWidth: element.scrollWidth,
+        clientWidth: element.clientWidth,
+        viewportWidth: window.innerWidth,
+      };
+    });
+    expect(
+      pageMetrics.scrollWidth,
+      `page scroll width ${pageMetrics.scrollWidth} at ${pageMetrics.viewportWidth}px`
+    ).toBeLessThanOrEqual(pageMetrics.clientWidth + 1);
+
+    // The grid itself no longer scrolls sideways on a phone.
+    const gridMetrics = await calendarView.evaluate((element) => ({
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+    }));
+    expect(gridMetrics.scrollWidth).toBeLessThanOrEqual(
+      gridMetrics.clientWidth + 1
+    );
+
+    expect(await overflowOf(page), "overflow after render").toBeLessThanOrEqual(
+      1
+    );
+  });
+
+  test("day strip selects one full-width day at 390px", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signInAsTeacher(page);
+
+    try {
+      const fixture = await createScheduleFixture(page);
+      const lessonDate = addDays(fixture.weekStart, 1);
+      const otherDate = addDays(fixture.weekStart, 3);
+      const lesson = await createFixtureLesson(page, fixture, {
+        date: lessonDate,
+        time: "16:00",
+      });
+
+      await page.goto(`/schedule?week=${fixture.weekStart}`);
+      await openCalendar(page);
+
+      const strip = page.getByTestId("mobile-day-strip");
+      await expect(strip).toBeVisible();
+      const dayButtons = strip.getByRole("button");
+      await expect(dayButtons).toHaveCount(7);
+
+      // Today is outside this fixture week, so the first lesson day wins.
+      const selected = strip.locator('button[aria-pressed="true"]');
+      await expect(selected).toHaveCount(1);
+      const selectedLabel = await selected.getAttribute("aria-label");
+      expect(selectedLabel).toMatch(/ lesson/);
+      await expect(
+        selected.locator('span[aria-hidden="true"] > span')
+      ).toHaveCount(1);
+
+      const visibleDays = page.locator("[data-grid-day]:visible");
+      await expect(visibleDays).toHaveCount(1);
+      await expect(visibleDays).toHaveAttribute("data-grid-day", lessonDate);
+      await expect(
+        page.locator(`[data-lesson-id="${lesson.id}"]`)
+      ).toBeVisible();
+
+      await dayButtons.nth(3).click();
+      await expect(selected).toHaveAttribute("aria-pressed", "true");
+      await expect(visibleDays).toHaveAttribute("data-grid-day", otherDate);
+
+      expect(await overflowOf(page), "overflow at 390px").toBeLessThanOrEqual(
+        1
+      );
+    } finally {
+      await cleanupScheduleFixtures(page);
+    }
+  });
+
+  test("week view parks the page on the first lesson at 390px", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signInAsTeacher(page);
+
+    try {
+      const fixture = await createScheduleFixture(page);
+      const lessonDate = addDays(fixture.weekStart, 1);
+      const lesson = await createFixtureLesson(page, fixture, {
+        date: lessonDate,
+        time: "16:00",
+      });
+
+      await page.goto(`/schedule?week=${fixture.weekStart}`);
+      await openCalendar(page);
+
+      const card = page.locator(`[data-lesson-id="${lesson.id}"]`);
+      await expect(card).toBeVisible();
+
+      // The grid starts at 08:00; without an anchor the 16:00 lesson sat far
+      // down the page. The page must park on real content instead.
+      await expect
+        .poll(async () => page.evaluate(() => window.scrollY))
+        .toBeGreaterThan(0);
+      const box = await card.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.y).toBeGreaterThanOrEqual(0);
+      expect(box!.y).toBeLessThan(844);
+
+      // The day strip stays reachable while parked on lesson content, and
+      // the lesson must sit fully below the sticky strip, not behind it.
+      const stripBox = await page
+        .getByTestId("mobile-day-strip")
+        .boundingBox();
+      expect(stripBox).not.toBeNull();
+      expect(stripBox!.y).toBeGreaterThanOrEqual(-1);
+      expect(stripBox!.y).toBeLessThan(844);
+      expect(box!.y).toBeGreaterThanOrEqual(
+        stripBox!.y + stripBox!.height - 2
+      );
+    } finally {
+      await cleanupScheduleFixtures(page);
     }
   });
 
@@ -77,6 +265,12 @@ test.describe("mobile layout", () => {
       await form.locator("select").nth(0).selectOption({ label: longName });
       await form.locator("select").nth(1).selectOption({ label: todayLabel });
       await page.getByRole("button", { name: "Add Slot" }).last().click();
+
+      await openCalendar(page);
+      // The mobile week opens on content, not necessarily today. Select the
+      // day whose slot was just created before looking for its card.
+      await page.getByTestId("mobile-day-strip").waitFor();
+      await selectTodayOnMobileStrip(page, policy.timezone ?? "America/Chicago");
 
       // Wait for the refreshed schedule (slot row + lesson card) before
       // measuring, otherwise the row under test has not rendered yet.
@@ -214,6 +408,11 @@ test.describe("mobile layout", () => {
       await form.locator("select").nth(0).selectOption({ label: name });
       await form.locator("select").nth(1).selectOption({ label: todayLabel });
       await page.getByRole("button", { name: "Add Slot" }).last().click();
+
+      await openCalendar(page);
+      // Select the day with the newly created slot before opening its card.
+      await page.getByTestId("mobile-day-strip").waitFor();
+      await selectTodayOnMobileStrip(page, policy.timezone ?? "America/Chicago");
 
       const lessonButton = page
         .getByRole("button", { name: new RegExp(name) })

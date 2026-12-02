@@ -440,6 +440,14 @@ export function formatLessonTime(startsAt: string, timeZone: string): string {
   return `${p.hour}:${p.minute} ${p.dayPeriod}`;
 }
 
+/** e.g. "16:30" -> "4:30 PM"; used where cards already show 12-hour times. */
+export function formatWallClockTime(time: string): string {
+  const [hours, minutes] = time.split(":").map(Number);
+  const period = hours >= 12 ? "PM" : "AM";
+  const hour12 = hours % 12 === 0 ? 12 : hours % 12;
+  return `${hour12}:${String(minutes).padStart(2, "0")} ${period}`;
+}
+
 /** e.g. "Tue, Jul 7" (short) or "Tuesday, July 7" (long) */
 export function formatLessonDate(
   startsAt: string,

@@ -120,7 +120,7 @@ function AccountMenu({
           open || accountActive
             ? avatarUrl
               ? "ring-2 ring-primary ring-offset-2 ring-offset-surface"
-              : "bg-primary text-white"
+              : "bg-primary text-primary-contrast"
             : avatarUrl
               ? "ring-1 ring-border hover:ring-primary/50"
               : "bg-surface-dim text-foreground hover:bg-border"
