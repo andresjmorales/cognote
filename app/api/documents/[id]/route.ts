@@ -18,6 +18,7 @@ export async function PATCH(
   const body = (await req.json().catch(() => ({}))) as {
     title?: unknown;
     description?: unknown;
+    shared_with_families?: unknown;
   };
   const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (typeof body.title === "string") {
@@ -29,6 +30,9 @@ export async function PATCH(
   }
   if (typeof body.description === "string") {
     updates.description = body.description.trim().slice(0, 1000);
+  }
+  if (typeof body.shared_with_families === "boolean") {
+    updates.shared_with_families = body.shared_with_families;
   }
 
   const { data, error } = await supabase

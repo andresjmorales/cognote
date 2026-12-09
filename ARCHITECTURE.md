@@ -87,7 +87,7 @@ teachers
   │     └── credit_packages     (prepaid lesson credits, sold through an invoice)
   │           └── credit_redemptions  (ledger: lesson paid by a credit, never also invoiced)
   ├── music_library_items / sheet_music_assignments
-  ├── studio_documents        (private teacher files: policies, contracts, syllabi)
+  ├── studio_documents        (teacher files: policies, contracts, syllabi; shared_with_families → portal)
   └── events / event_students / event_rsvps
         (send_reminder + reminder_sent_at for day-before emails)
 

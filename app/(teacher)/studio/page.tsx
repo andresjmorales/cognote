@@ -20,7 +20,9 @@ export default async function StudioPage() {
     getPolicy(supabase, user.id),
     supabase
       .from("studio_documents")
-      .select("id, title, description, original_filename, byte_size, created_at")
+      .select(
+        "id, title, description, original_filename, byte_size, created_at, shared_with_families"
+      )
       .eq("teacher_id", user.id)
       .order("created_at", { ascending: false }),
   ]);
@@ -31,6 +33,7 @@ export default async function StudioPage() {
     originalFilename: d.original_filename as string,
     byteSize: d.byte_size as number,
     createdAt: d.created_at as string,
+    sharedWithFamilies: Boolean(d.shared_with_families),
   }));
   // Never pass raw secrets into client components
   const clientPolicy = {

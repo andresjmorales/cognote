@@ -69,6 +69,7 @@ async function handleUpload(req: NextRequest) {
 
   const title = (String(form.get("title") ?? "").trim() || titleFromFilename(file.name)).slice(0, 200);
   const description = String(form.get("description") ?? "").trim().slice(0, 1000);
+  const shared_with_families = form.get("shared_with_families") === "true";
 
   const buffer = Buffer.from(await file.arrayBuffer());
   const content = validateDocumentContent(file.name, buffer);
@@ -119,6 +120,7 @@ async function handleUpload(req: NextRequest) {
       mime_type,
       byte_size: buffer.byteLength,
       sha256: hash,
+      shared_with_families,
     })
     .select("id, title")
     .single();

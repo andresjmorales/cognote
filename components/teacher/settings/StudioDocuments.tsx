@@ -23,6 +23,7 @@ export interface StudioDocument {
   originalFilename: string;
   byteSize: number;
   createdAt: string;
+  sharedWithFamilies: boolean;
 }
 
 const fieldClass =
@@ -42,6 +43,7 @@ function UploadForm({ onDone }: { onDone: () => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [shared, setShared] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -61,6 +63,7 @@ function UploadForm({ onDone }: { onDone: () => void }) {
     data.set("file", file);
     data.set("title", title);
     data.set("description", description);
+    data.set("shared_with_families", String(shared));
     try {
       const res = await fetch("/api/documents", { method: "POST", body: data });
       if (!res.ok) {
@@ -141,6 +144,20 @@ function UploadForm({ onDone }: { onDone: () => void }) {
           />
         </div>
       </div>
+      <label className="flex cursor-pointer items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-0.5"
+          checked={shared}
+          onChange={(e) => setShared(e.target.checked)}
+        />
+        <span>
+          Share with families
+          <span className="block text-xs text-muted">
+            Every family can open it from their portal, under Studio Policies.
+          </span>
+        </span>
+      </label>
       {error && (
         <p role="alert" className="text-sm text-error">
           {error}
@@ -165,6 +182,7 @@ function DocumentRow({ doc }: { doc: StudioDocument }) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(doc.title);
   const [description, setDescription] = useState(doc.description);
+  const [shared, setShared] = useState(doc.sharedWithFamilies);
   const [busy, setBusy] = useState(false);
   const opensInline = fileTypeFor(doc.originalFilename)?.inline ?? false;
   const fileUrl = `/api/documents/${doc.id}/file`;
@@ -187,10 +205,29 @@ function DocumentRow({ doc }: { doc: StudioDocument }) {
     router.refresh();
   }
 
+  async function toggleShared() {
+    const next = !shared;
+    setShared(next); // optimistic
+    const res = await fetch(`/api/documents/${doc.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shared_with_families: next }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      setShared(!next);
+      showToast("Could not change sharing", "error");
+      return;
+    }
+    showToast(next ? "Shared with families" : "No longer shared with families", "success");
+    router.refresh();
+  }
+
   async function remove() {
     const ok = await confirm({
       title: "Delete document?",
-      message: `“${doc.title}” will be permanently deleted.`,
+      message: shared
+        ? `“${doc.title}” will be permanently deleted and removed from every family's portal.`
+        : `“${doc.title}” will be permanently deleted.`,
       confirmLabel: "Delete",
       variant: "danger",
     });
@@ -259,8 +296,15 @@ function DocumentRow({ doc }: { doc: StudioDocument }) {
         rel={opensInline ? "noopener" : undefined}
         className="group min-w-0 flex-1"
       >
-        <div className="truncate font-medium transition-colors group-hover:text-primary">
-          {doc.title}
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-medium transition-colors group-hover:text-primary">
+            {doc.title}
+          </span>
+          {shared && (
+            <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+              Shared
+            </span>
+          )}
         </div>
         {doc.description && (
           <div className="truncate text-sm text-muted">{doc.description}</div>
@@ -270,7 +314,19 @@ function DocumentRow({ doc }: { doc: StudioDocument }) {
           {fmtDate(doc.createdAt)}
         </div>
       </a>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={shared}
+          aria-label={`Share ${doc.title} with families`}
+          title={shared ? "Visible on family portals" : "Only you can see this"}
+          className="cursor-pointer rounded-lg px-2 py-1 text-sm text-muted hover:bg-surface-dim hover:text-foreground disabled:opacity-50"
+          disabled={busy}
+          onClick={toggleShared}
+        >
+          {shared ? "Unshare" : "Share"}
+        </button>
         <a
           href={`${fileUrl}?download=1`}
           className="rounded-lg px-2 py-1 text-sm text-muted hover:bg-surface-dim hover:text-foreground"
@@ -316,7 +372,8 @@ export function StudioDocuments({ documents }: { documents: StudioDocument[] }) 
       </div>
       <p className="mb-3 text-sm text-muted">
         Keep your studio policy, contracts, syllabi, and other handouts in one
-        place. Only you can see these.
+        place. Documents are private unless you share them, which puts them on
+        every family&apos;s portal.
       </p>
       {uploading && <UploadForm onDone={() => setUploading(false)} />}
       {documents.length === 0 ? (
