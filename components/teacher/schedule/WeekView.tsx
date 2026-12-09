@@ -535,6 +535,10 @@ export function WeekView({
           <div className="flex items-center gap-2">
             <Link
               href={`/schedule?week=${addDays(weekStart, -7)}`}
+              // Full prefetch: the adjacent week's data is already in the
+              // router cache when the arrow is clicked. router.refresh()
+              // after any mutation purges it, so it never shows stale lessons.
+              prefetch
               className="flex items-center justify-center w-9 h-9 rounded-lg border border-border bg-surface text-foreground hover:bg-surface-dim hover:border-primary/50 transition-colors"
               aria-label="Previous week"
             >
@@ -543,6 +547,10 @@ export function WeekView({
             <span className="font-medium text-sm min-w-24 text-center">{weekLabel}</span>
             <Link
               href={`/schedule?week=${addDays(weekStart, 7)}`}
+              // Full prefetch: the adjacent week's data is already in the
+              // router cache when the arrow is clicked. router.refresh()
+              // after any mutation purges it, so it never shows stale lessons.
+              prefetch
               className="flex items-center justify-center w-9 h-9 rounded-lg border border-border bg-surface text-foreground hover:bg-surface-dim hover:border-primary/50 transition-colors"
               aria-label="Next week"
             >
@@ -784,6 +792,8 @@ export function WeekView({
               patch.lessonDate < weekStart ||
               patch.lessonDate > addDays(weekStart, 6)
             ) {
+              // Drop any prefetched copy of the target week first.
+              router.refresh();
               router.push(`/schedule?week=${patch.lessonDate}`);
             } else {
               router.refresh();
@@ -820,6 +830,7 @@ export function WeekView({
             setShowAdHoc(false);
             if (date < weekStart || date > addDays(weekStart, 6)) {
               // Scheduled outside the visible week — go there so it's visible
+              router.refresh();
               router.push(`/schedule?week=${date}`);
               notify(`Scheduled for ${fmtDate(date)}`);
             } else {

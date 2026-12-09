@@ -4,6 +4,7 @@ import { StudioSettingsForm } from "@/components/teacher/settings/StudioSettings
 import { PolicySettings } from "@/components/teacher/schedule/PolicySettings";
 import { BillingSettingsForm } from "@/components/teacher/settings/BillingSettingsForm";
 import { StreakSettingsForm } from "@/components/teacher/settings/StreakSettingsForm";
+import { StudioDocuments } from "@/components/teacher/settings/StudioDocuments";
 
 export const metadata = { title: "Studio" };
 
@@ -15,7 +16,22 @@ export default async function StudioPage() {
 
   if (!user) return null;
 
-  const policy = await getPolicy(supabase, user.id);
+  const [policy, { data: documentRows }] = await Promise.all([
+    getPolicy(supabase, user.id),
+    supabase
+      .from("studio_documents")
+      .select("id, title, description, original_filename, byte_size, created_at")
+      .eq("teacher_id", user.id)
+      .order("created_at", { ascending: false }),
+  ]);
+  const documents = (documentRows ?? []).map((d) => ({
+    id: d.id as string,
+    title: d.title as string,
+    description: d.description as string,
+    originalFilename: d.original_filename as string,
+    byteSize: d.byte_size as number,
+    createdAt: d.created_at as string,
+  }));
   // Never pass raw secrets into client components
   const clientPolicy = {
     ...policy,
@@ -31,8 +47,8 @@ export default async function StudioPage() {
         <h1 className="text-2xl font-bold">Studio</h1>
         <p className="text-muted text-sm mt-1">
           Your studio name, lesson lengths, cancellation and make-up policy,
-          rates, and practice streaks. These drive scheduling, invoices, and
-          what families see on their portal.
+          rates, practice streaks, and your studio documents. These drive
+          scheduling, invoices, and what families see on their portal.
         </p>
       </div>
 
@@ -41,6 +57,7 @@ export default async function StudioPage() {
         <PolicySettings policy={clientPolicy} defaultOpen />
         <BillingSettingsForm policy={clientPolicy} />
         <StreakSettingsForm policy={clientPolicy} />
+        <StudioDocuments documents={documents} />
       </div>
     </div>
   );
