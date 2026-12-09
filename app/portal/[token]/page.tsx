@@ -106,10 +106,14 @@ function PortalLessonCard({
 
 export default async function PortalPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ token: string }>;
+  searchParams: Promise<{ welcome?: string }>;
 }) {
   const { token } = await params;
+  const welcome = (await searchParams).welcome;
+  const justJoined = welcome === "1" || welcome === "emailed";
   const supabase = createServiceClient();
 
   const { data: guardian } = await supabase
@@ -379,6 +383,17 @@ export default async function PortalPage({
             token={token}
             policiesUpdatedAt={policy.policies_updated_at}
           />
+        )}
+        {justJoined && (
+          <Card className="border-primary/40 bg-primary/5">
+            <p className="font-semibold">You&apos;re all set!</p>
+            <p className="text-sm text-muted mt-1">
+              This is your family portal. Bookmark this page (or add it to
+              your home screen){welcome === "emailed" ? "; we’ve also emailed you the link" : ""}. Your
+              lesson schedule and practice assignments will show up here once
+              they&apos;re set up.
+            </p>
+          </Card>
         )}
         <div>
           <h1 className="text-2xl font-bold">

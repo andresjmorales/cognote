@@ -95,6 +95,39 @@ export const guardianCreateSchema = z.object({
 
 export const guardianUpdateSchema = guardianCreateSchema.partial();
 
+// ── Family intake links ─────────────────────────────────────────────────────
+
+export const intakeInviteCreateSchema = z.object({
+  label: z.string().trim().max(200).optional(),
+});
+
+const requiredEmail = z.string().trim().max(254).pipe(z.email("Enter a valid email"));
+const optionalEmail = z
+  .union([z.literal(""), z.string().trim().max(254).pipe(z.email("Enter a valid email"))])
+  .optional();
+
+/** What a parent submits on the public intake form. */
+export const intakeSubmitSchema = z.object({
+  name: trimmedName,
+  email: requiredEmail,
+  phone: z.string().trim().max(50).optional(),
+  secondaryName: z.string().trim().max(200).optional(),
+  secondaryEmail: optionalEmail,
+  secondaryPhone: z.string().trim().max(50).optional(),
+  students: z
+    .array(
+      z.object({
+        name: trimmedName,
+        birthdate: optionalDate,
+        notes: z.string().trim().max(2000).optional(),
+      })
+    )
+    .min(1, "Add at least one student")
+    .max(10),
+});
+
+export type IntakeSubmission = z.infer<typeof intakeSubmitSchema>;
+
 // ── Practice plans ──────────────────────────────────────────────────────────
 
 const planFields = z.object({

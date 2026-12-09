@@ -10,7 +10,8 @@ export type NotificationType =
   | "invoice_paid"
   | "event_rsvp"
   | "welcome"
-  | "invoice_drafts_ready";
+  | "invoice_drafts_ready"
+  | "family_intake";
 
 export async function createTeacherNotification(
   supabase: SupabaseClient,

@@ -575,7 +575,8 @@ export interface Database {
             | "invoice_paid"
             | "event_rsvp"
             | "welcome"
-            | "invoice_drafts_ready";
+            | "invoice_drafts_ready"
+            | "family_intake";
           title: string;
           body: string;
           href: string | null;
@@ -590,7 +591,8 @@ export interface Database {
             | "invoice_paid"
             | "event_rsvp"
             | "welcome"
-            | "invoice_drafts_ready";
+            | "invoice_drafts_ready"
+            | "family_intake";
           title: string;
           body?: string;
           href?: string | null;
