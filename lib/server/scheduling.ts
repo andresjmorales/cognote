@@ -47,10 +47,12 @@ export async function materializeLessons(
   supabase: SupabaseClient,
   teacherId: string,
   from: string,
-  to: string
+  to: string,
+  /** Pass the policy when the caller already loaded it, to skip a round trip. */
+  knownPolicy?: StudioPolicy
 ): Promise<void> {
   const [policy, { data: slots }, { data: moved }] = await Promise.all([
-    getPolicy(supabase, teacherId),
+    knownPolicy ?? getPolicy(supabase, teacherId),
     supabase
       .from("lesson_slots")
       .select("*")

@@ -1808,6 +1808,56 @@ test.describe("schedule move API", () => {
     ]);
   });
 
+  test("the grip handle drags a lesson and shows grab cursors", async ({
+    page,
+  }) => {
+    const fixture = await createScheduleFixture(page);
+    const monday = addDaysForTest(fixture.weekStart, 1);
+    const tuesday = addDaysForTest(fixture.weekStart, 2);
+    const moving = await createFixtureLesson(page, fixture, {
+      date: monday,
+      time: "09:00",
+    });
+
+    await gotoSchedule(page, fixture.weekStart);
+
+    const handle = moveButtonFor(page, moving.id);
+    await expect(handle).toHaveCSS("cursor", "grab");
+
+    const { targetX, targetY } = await lessonDragGeometry(
+      page,
+      moving.id,
+      tuesday,
+      "10:30"
+    );
+    const handleBox = await handle.boundingBox();
+    if (!handleBox) throw new Error("Grip handle has no bounding box");
+    const startX = handleBox.x + handleBox.width / 2;
+    const startY = handleBox.y + handleBox.height / 2;
+
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX, startY + 8, { steps: 2 });
+    await page.mouse.move(targetX, targetY, { steps: 12 });
+    await page.getByTestId("drag-preview").waitFor({ timeout: 15_000 });
+    // Closed hand everywhere while the drag is live, cleared on release.
+    await expect(page.locator("html")).toHaveClass(/\bis-grabbing\b/);
+    await page.mouse.up();
+    await expect(page.locator("html")).not.toHaveClass(/\bis-grabbing\b/);
+
+    const movingCard = page.locator(`[data-lesson-id="${moving.id}"]`);
+    await expect(movingCard).toHaveAttribute("data-date", tuesday);
+    await expect(movingCard).toHaveAttribute("data-time", "10:30");
+    // Releasing a drag must not also open keyboard move mode.
+    await expect(page.getByTestId("move-mode")).toHaveCount(0);
+
+    // A plain click on the handle still opens move mode.
+    await moveButtonFor(page, moving.id).click();
+    await expect(page.getByTestId("move-mode")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("move-mode")).toHaveCount(0);
+  });
+
   test("a valid drag saves the new day and time", async ({ page }) => {
     const fixture = await createScheduleFixture(page);
     const monday = addDaysForTest(fixture.weekStart, 1);

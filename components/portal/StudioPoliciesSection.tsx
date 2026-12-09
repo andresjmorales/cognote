@@ -1,5 +1,13 @@
 import { Card } from "@/components/ui/card";
 import type { StudioPolicy } from "@/lib/schedule";
+import { documentKindLabel, fileTypeFor } from "@/lib/studio-documents";
+
+export interface PortalStudioDocument {
+  id: string;
+  title: string;
+  description: string;
+  originalFilename: string;
+}
 
 function makeupSummary(policy: StudioPolicy): string[] {
   const earns: string[] = [];
@@ -62,7 +70,16 @@ function billingSummary(policy: StudioPolicy): string[] {
  * Read-only, family-friendly summary of the studio's policies. Rates are
  * intentionally omitted; per-student rates stay between teacher and family.
  */
-export function StudioPoliciesSection({ policy }: { policy: StudioPolicy }) {
+export function StudioPoliciesSection({
+  policy,
+  documents = [],
+  portalToken,
+}: {
+  policy: StudioPolicy;
+  /** Documents the teacher shared with families (policy PDF, contract…). */
+  documents?: PortalStudioDocument[];
+  portalToken: string;
+}) {
   const makeupLines = makeupSummary(policy);
   const billingLines = billingSummary(policy);
 
@@ -94,6 +111,38 @@ export function StudioPoliciesSection({ policy }: { policy: StudioPolicy }) {
               ))}
             </ul>
           </div>
+          {documents.length > 0 && (
+            <div>
+              <h3 className="font-semibold mb-1">Documents</h3>
+              <ul className="space-y-1.5">
+                {documents.map((doc) => {
+                  const href = `/api/portal/${encodeURIComponent(portalToken)}/documents/${doc.id}`;
+                  const inline = fileTypeFor(doc.originalFilename)?.inline ?? false;
+                  return (
+                    <li key={doc.id}>
+                      <a
+                        href={inline ? href : `${href}?download=1`}
+                        target={inline ? "_blank" : undefined}
+                        rel={inline ? "noopener" : undefined}
+                        className="text-primary hover:underline"
+                      >
+                        {doc.title}
+                      </a>
+                      <span className="text-xs text-muted">
+                        {" "}
+                        · {documentKindLabel(doc.originalFilename)}
+                      </span>
+                      {doc.description && (
+                        <span className="block text-xs text-muted">
+                          {doc.description}
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
           {policy.policies_updated_at && (
             <p className="text-xs text-muted">
               Last updated{" "}

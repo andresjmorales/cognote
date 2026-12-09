@@ -1,6 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const PAGE_SIZE = 1_000;
+/**
+ * A lesson that starts more than this long before the window can only
+ * overlap it if it is longer than this. Candidates are limited to "recent
+ * start OR longer than this", which is exact and keeps the scan to roughly
+ * one week of lessons instead of the teacher's entire history.
+ */
+const LONG_LESSON_MINUTES = 24 * 60;
 const CANDIDATE_SELECT = "id, starts_at, duration_minutes";
 const DETAIL_SELECT = `id, student_id, slot_id, lesson_date, starts_at, duration_minutes, makeup_for, is_home_visit, rescheduled_from_date,
          students ( name ),
@@ -48,6 +55,9 @@ export async function fetchOverlappingLessons(
 ): Promise<ScheduleLessonRow[]> {
   const startsBeforeMs = Date.parse(startsBefore);
   const endsAfterMs = Date.parse(endsAfter);
+  const recentStartBound = new Date(
+    endsAfterMs - LONG_LESSON_MINUTES * 60_000
+  ).toISOString();
   const seenCandidateIds = new Set<string>();
   const overlappingIds = new Set<string>();
   let offset = 0;
@@ -58,6 +68,9 @@ export async function fetchOverlappingLessons(
       .select(CANDIDATE_SELECT)
       .eq("teacher_id", teacherId)
       .lt("starts_at", startsBefore)
+      .or(
+        `starts_at.gte.${recentStartBound},duration_minutes.gt.${LONG_LESSON_MINUTES}`
+      )
       .order("starts_at", { ascending: true })
       .order("id", { ascending: true })
       .range(offset, offset + PAGE_SIZE - 1);

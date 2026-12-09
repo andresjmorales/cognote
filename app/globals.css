@@ -149,3 +149,9 @@ body {
   font-weight: 600;
   margin: 0.5em 0 0.25em;
 }
+
+/* Live schedule drag (WeekGridView): closed hand everywhere until release. */
+html.is-grabbing,
+html.is-grabbing * {
+  cursor: grabbing !important;
+}

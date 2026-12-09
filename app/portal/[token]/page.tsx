@@ -123,7 +123,21 @@ export default async function PortalPage({
   const students = (guardian.students ?? []) as { id: string; name: string }[];
   const studentIds = students.map((s) => s.id);
 
-  const policy = await getPolicy(supabase, guardian.teacher_id);
+  const [policy, { data: sharedDocumentRows }] = await Promise.all([
+    getPolicy(supabase, guardian.teacher_id),
+    supabase
+      .from("studio_documents")
+      .select("id, title, description, original_filename")
+      .eq("teacher_id", guardian.teacher_id)
+      .eq("shared_with_families", true)
+      .order("created_at", { ascending: false }),
+  ]);
+  const sharedDocuments = (sharedDocumentRows ?? []).map((d) => ({
+    id: d.id as string,
+    title: d.title as string,
+    description: d.description as string,
+    originalFilename: d.original_filename as string,
+  }));
   const today = toLocalDateString(new Date(), policy.timezone);
 
   let lessons: PortalLesson[] = [];
@@ -812,7 +826,11 @@ export default async function PortalPage({
         </section>
 
         {/* Studio policies (read-only summary) */}
-        <StudioPoliciesSection policy={policy} />
+        <StudioPoliciesSection
+          policy={policy}
+          documents={sharedDocuments}
+          portalToken={token}
+        />
 
         {/* Studio info */}
         {(policy.studio_info || policy.studio_website || policy.studio_contact) && (

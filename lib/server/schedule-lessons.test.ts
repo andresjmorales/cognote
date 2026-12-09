@@ -42,6 +42,7 @@ type QueryLog = {
   select: string;
   eq: [string, unknown][];
   lt: [string, unknown][];
+  or: string[];
   in: [string, string[]][];
   order: [string, { ascending?: boolean } | undefined][];
   range?: [number, number];
@@ -102,6 +103,7 @@ function stubSupabase(options: StubOptions = {}) {
         select: "",
         eq: [],
         lt: [],
+        or: [],
         in: [],
         order: [],
       };
@@ -117,6 +119,10 @@ function stubSupabase(options: StubOptions = {}) {
         },
         lt(column: string, value: unknown) {
           query.lt.push([column, value]);
+          return builder;
+        },
+        or(filter: string) {
+          query.or.push(filter);
           return builder;
         },
         in(column: string, values: string[]) {
@@ -176,6 +182,10 @@ describe("fetchOverlappingLessons", () => {
       select: CANDIDATE_SELECT,
       eq: [["teacher_id", TEACHER_ID]],
       lt: [["starts_at", WEEK_END]],
+      // Only recent starts or day-plus lessons can reach into the window.
+      or: [
+        "starts_at.gte.2026-01-04T10:00:00.000Z,duration_minutes.gt.1440",
+      ],
       order: [
         ["starts_at", { ascending: true }],
         ["id", { ascending: true }],

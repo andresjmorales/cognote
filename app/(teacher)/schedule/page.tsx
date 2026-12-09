@@ -42,10 +42,14 @@ export default async function SchedulePage({
   const weekStartUtc = zonedTimeToUtc(weekStart, "00:00", policy.timezone).toISOString();
   const weekEndUtc = zonedTimeToUtc(addDays(weekStart, 7), "00:00", policy.timezone).toISOString();
 
-  // Materialize the visible week plus the standard forward horizon
-  const matFrom = weekStart < today ? weekStart : today;
-  const matTo = weekEnd > addDays(today, 56) ? weekEnd : addDays(today, 56);
-  await materializeLessons(supabase, user.id, matFrom, matTo);
+  // Materialize what this render shows. The 8-week forward horizon is only
+  // rolled forward on the current week: re-upserting every slot × 8+ weeks on
+  // each prev/next click (and on each prefetch of the adjacent weeks) was the
+  // bulk of week-switch latency, and the dashboard and slot edits keep the
+  // horizon filled too.
+  const showsToday = today >= weekStart && today <= weekEnd;
+  const matTo = showsToday ? addDays(today, 56) : weekEnd;
+  await materializeLessons(supabase, user.id, weekStart, matTo, policy);
 
   const [
     lessons,

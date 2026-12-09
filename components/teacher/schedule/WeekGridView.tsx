@@ -194,6 +194,16 @@ interface DragSession {
   snapshot: DragSnapshot | null;
 }
 
+/**
+ * While a drag is live, show the closed-hand cursor everywhere: the pointer
+ * is captured by the card or handle, but it travels over other cards and
+ * gutters whose own cursor would otherwise flicker back to a pointer.
+ */
+function setGrabbingCursor(on: boolean): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.classList.toggle("is-grabbing", on);
+}
+
 export interface WeekGridViewProps {
   weekStart: string;
   today: string;
@@ -322,6 +332,8 @@ export function WeekGridView({
   const didDragRef = useRef(false);
   const dragRef = useRef<DragSession | null>(null);
   const [dragPreview, setDragPreview] = useState<DragSnapshot | null>(null);
+  // Never leave the page stuck on a closed-hand cursor if we unmount mid-drag.
+  useEffect(() => () => setGrabbingCursor(false), []);
   /** Select-then-place mode: keyboard/touch destination for one lesson. */
   const [moveMode, setMoveMode] = useState<{
     lesson: WeekLesson;
@@ -772,6 +784,7 @@ export function WeekGridView({
     }
     setDragPreview(null);
     session.button.style.touchAction = "";
+    setGrabbingCursor(false);
     if (session.button.hasPointerCapture(session.pointerId)) {
       session.button.releasePointerCapture(session.pointerId);
     }
@@ -779,11 +792,14 @@ export function WeekGridView({
 
   function handleLessonPointerDown(
     event: ReactPointerEvent<HTMLButtonElement>,
-    lesson: WeekLesson
+    lesson: WeekLesson,
+    fromHandle = false
   ): void {
     if (disabled || moveMode || lesson.attendance?.status) return;
     if (event.button !== 0) return;
-    if (event.pointerType === "touch") {
+    // The grip handle is a dedicated drag affordance, so fingers may drag it
+    // (it carries touch-action: none). The card body stays scrollable by touch.
+    if (event.pointerType === "touch" && !fromHandle) {
       // A pen may have left touch-action off on this card; let fingers scroll it again.
       event.currentTarget.style.touchAction = "";
       return;
@@ -828,6 +844,7 @@ export function WeekGridView({
       if (moved < DRAG_THRESHOLD_PX) return;
       session.dragging = true;
       didDragRef.current = true;
+      setGrabbingCursor(true);
     }
 
     const snapshot = buildDragSnapshot(
@@ -1250,9 +1267,21 @@ export function WeekGridView({
                           <button
                             type="button"
                             aria-label={`Move ${lesson.studentName}`}
-                            title="Move lesson"
+                            title="Drag to move, or click to pick a new time"
                             disabled={disabled}
+                            onPointerDown={(event) =>
+                              handleLessonPointerDown(event, lesson, true)
+                            }
+                            onPointerMove={handleLessonPointerMove}
+                            onPointerUp={handleLessonPointerUp}
+                            onPointerCancel={handleLessonPointerCancel}
                             onClick={(event) => {
+                              // A finished drag from the handle must not also
+                              // open keyboard move mode.
+                              if (didDragRef.current) {
+                                didDragRef.current = false;
+                                return;
+                              }
                               moveOriginRef.current = event.currentTarget;
                               setMoveMode({
                                 lesson,
@@ -1264,7 +1293,13 @@ export function WeekGridView({
                                 ),
                               });
                             }}
-                            className="absolute right-1.5 top-1/2 -translate-y-1/2 z-30 flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-colors after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] hover:bg-primary/15 hover:text-primary focus-visible:bg-primary/15 focus-visible:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
+                            className={`absolute right-1.5 top-1/2 -translate-y-1/2 z-30 flex h-7 w-7 touch-none select-none items-center justify-center ${
+                              // Attended lessons can't be dragged; a tap still
+                              // opens move mode, which explains why.
+                              lesson.attendance?.status
+                                ? "cursor-pointer"
+                                : "cursor-grab active:cursor-grabbing"
+                            } rounded-lg text-muted transition-colors after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] hover:bg-primary/15 hover:text-primary focus-visible:bg-primary/15 focus-visible:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50`}
                           >
                             <GripIcon />
                           </button>
