@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { SHEET_MUSIC_BUCKET } from "@/lib/sheet-music";
+import { scoreFileResponse } from "@/lib/server/score-file";
 
 export async function GET(
   req: NextRequest,
@@ -17,7 +18,7 @@ export async function GET(
 
   const { data: item } = await supabase
     .from("music_library_items")
-    .select("id, storage_path, mime_type, original_filename, title")
+    .select("id, storage_path, format, original_filename, title")
     .eq("id", id)
     .eq("teacher_id", user.id)
     .maybeSingle();
@@ -38,22 +39,5 @@ export async function GET(
 
   const asDownload = req.nextUrl.searchParams.get("download") === "1";
   const buffer = Buffer.from(await blob.arrayBuffer());
-  const headers = new Headers({
-    "Content-Type": item.mime_type || "application/octet-stream",
-    "Cache-Control": "private, no-store",
-    "Content-Length": String(buffer.byteLength),
-  });
-  if (asDownload) {
-    headers.set(
-      "Content-Disposition",
-      `attachment; filename="${item.original_filename.replace(/"/g, "")}"`
-    );
-  } else {
-    headers.set(
-      "Content-Disposition",
-      `inline; filename="${item.original_filename.replace(/"/g, "")}"`
-    );
-  }
-
-  return new NextResponse(buffer, { status: 200, headers });
+  return scoreFileResponse(buffer, item, asDownload);
 }

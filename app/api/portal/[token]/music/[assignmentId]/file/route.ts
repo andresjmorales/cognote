@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
+import {
+  recordTokenLookupFailure,
+  rejectIfTokenLookupsBlocked,
+} from "@/lib/server/token-guard";
 import { SHEET_MUSIC_BUCKET } from "@/lib/sheet-music";
+import { scoreFileResponse } from "@/lib/server/score-file";
 
 /**
  * Portal-authorized score file. Validates the portal token's family owns the
@@ -10,6 +15,9 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ token: string; assignmentId: string }> }
 ) {
+  const blocked = rejectIfTokenLookupsBlocked(req);
+  if (blocked) return blocked;
+
   const { token, assignmentId } = await params;
   const supabase = createServiceClient();
 
@@ -20,6 +28,7 @@ export async function GET(
     .maybeSingle();
 
   if (!guardian) {
+    recordTokenLookupFailure(req);
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
@@ -33,7 +42,7 @@ export async function GET(
       `
       id, student_id, unassigned_at,
       music_library_items (
-        storage_path, mime_type, original_filename, title
+        storage_path, format, original_filename, title
       )
     `
     )
@@ -50,7 +59,7 @@ export async function GET(
 
   const item = assignment.music_library_items as unknown as {
     storage_path: string;
-    mime_type: string;
+    format: string | null;
     original_filename: string;
     title: string;
   } | null;
@@ -70,16 +79,5 @@ export async function GET(
 
   const asDownload = req.nextUrl.searchParams.get("download") === "1";
   const buffer = Buffer.from(await blob.arrayBuffer());
-  const headers = new Headers({
-    "Content-Type": item.mime_type || "application/octet-stream",
-    "Cache-Control": "private, no-store",
-    "Content-Length": String(buffer.byteLength),
-  });
-  const filename = item.original_filename.replace(/"/g, "");
-  headers.set(
-    "Content-Disposition",
-    `${asDownload ? "attachment" : "inline"}; filename="${filename}"`
-  );
-
-  return new NextResponse(buffer, { status: 200, headers });
+  return scoreFileResponse(buffer, item, asDownload);
 }

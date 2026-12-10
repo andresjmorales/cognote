@@ -172,13 +172,13 @@ async function handleMusicUpload(req: NextRequest) {
 
   const itemId = crypto.randomUUID();
   const storage_path = storageObjectPath(user.id, itemId, file.name);
+  // From the validated format, never the browser's claim (user-controlled).
   const mime_type =
-    file.type ||
-    (validation.format === "pdf"
+    validation.format === "pdf"
       ? "application/pdf"
       : validation.format === "mxl"
         ? "application/vnd.recordare.musicxml"
-        : "application/xml");
+        : "application/xml";
 
   const { error: uploadError } = await service.storage
     .from(SHEET_MUSIC_BUCKET)
