@@ -270,8 +270,10 @@ export function PaymentsSettingsForm({
               <li>
                 Open <strong className="font-semibold text-foreground">Workbench → Webhooks</strong>{" "}
                 (or Developers → Webhooks), add an endpoint with the URL below, and
-                subscribe only to{" "}
-                <code className="text-[11px]">checkout.session.completed</code>.
+                subscribe to{" "}
+                <code className="text-[11px]">checkout.session.completed</code> and{" "}
+                <code className="text-[11px]">checkout.session.async_payment_succeeded</code>{" "}
+                (the second covers bank payments, which settle a few days later).
                 Paste the signing secret (<code className="text-[11px]">whsec_…</code>) here.
               </li>
               <li>
@@ -338,7 +340,8 @@ export function PaymentsSettingsForm({
             </code>
             <span className="block text-xs text-muted mt-1">
               Listen for{" "}
-              <code className="text-[11px]">checkout.session.completed</code> only.
+              <code className="text-[11px]">checkout.session.completed</code> and{" "}
+              <code className="text-[11px]">checkout.session.async_payment_succeeded</code>.
               Keys stay in your database and are never returned to the browser in full.
             </span>
           </div>

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getPolicy } from "@/lib/server/scheduling";
-import { constructWebhookEvent } from "@/lib/payments";
+import { checkoutEventIsPaid, constructWebhookEvent } from "@/lib/payments";
 import { createTeacherNotification } from "@/lib/server/notifications";
 import { formatMoney, summarizePayments } from "@/lib/billing";
 import { familyDisplayName } from "@/lib/guardians";
@@ -11,7 +11,9 @@ import { oneToOne } from "@/lib/schedule";
 /**
  * Stripe webhook per teacher (BYO keys).
  * URL: /api/webhooks/stripe/<teacherId>
- * Event: checkout.session.completed → mark invoice paid + insert payment.
+ * Events: checkout.session.completed (card payments, paid at once) and
+ * checkout.session.async_payment_succeeded (bank debits, which complete
+ * "unpaid" and settle later) → insert payment + mark invoice paid.
  */
 export async function POST(
   req: NextRequest,
@@ -48,8 +50,15 @@ export async function POST(
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
-  if (event.type === "checkout.session.completed") {
+  if (
+    event.type === "checkout.session.completed" ||
+    event.type === "checkout.session.async_payment_succeeded"
+  ) {
     const session = event.data.object;
+    if (!checkoutEventIsPaid(event.type, session.payment_status)) {
+      // A delayed payment method: nothing has been collected yet.
+      return NextResponse.json({ received: true, pending: true });
+    }
     const invoiceId = session.metadata?.invoice_id;
     const metaTeacher = session.metadata?.teacher_id;
 

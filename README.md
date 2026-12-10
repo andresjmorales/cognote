@@ -270,7 +270,7 @@ Manual mark-paid works with zero config (Billing → Payment settings → paymen
 1. Stripe account in **live** mode
 2. Developers → API keys → **Standard keys**: Secret (`sk_live_…`) + Publishable (`pk_live_…`). Do not use Restricted (`rk_…`) or test keys.
 3. Billing → Payment settings → paste those keys
-4. Workbench → Webhooks (or Developers → Webhooks): endpoint `https://<host>/api/webhooks/stripe/<your-teacher-id>`, event `checkout.session.completed` only
+4. Workbench → Webhooks (or Developers → Webhooks): endpoint `https://<host>/api/webhooks/stripe/<your-teacher-id>`, events `checkout.session.completed` and `checkout.session.async_payment_succeeded` (bank payments settle later)
 5. Paste the signing secret (`whsec_…`)
 
 If the webhook is missing, families can still pay; mark the invoice paid manually.

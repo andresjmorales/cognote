@@ -104,3 +104,20 @@ export function constructWebhookEvent(
   const stripe = createStripeClient(secretKey);
   return stripe.webhooks.constructEvent(payload, signature, webhookSecret);
 }
+
+/**
+ * Whether a Checkout webhook event means the money actually arrived.
+ *
+ * `checkout.session.completed` also fires for delayed methods (US bank
+ * debits, SEPA, ...) while `payment_status` is still "unpaid"; those settle
+ * days later with `checkout.session.async_payment_succeeded`, or fail.
+ * Recording the payment on completion would mark an unpaid invoice paid.
+ */
+export function checkoutEventIsPaid(
+  eventType: string,
+  paymentStatus: string | null | undefined
+): boolean {
+  if (eventType === "checkout.session.async_payment_succeeded") return true;
+  if (eventType !== "checkout.session.completed") return false;
+  return paymentStatus === "paid" || paymentStatus === "no_payment_required";
+}
