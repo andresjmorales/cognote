@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
+import {
+  recordTokenLookupFailure,
+  rejectIfTokenLookupsBlocked,
+} from "@/lib/server/token-guard";
 import { serveStudioDocument } from "@/lib/server/studio-documents";
 
 /**
@@ -11,6 +15,9 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ token: string; id: string }> }
 ) {
+  const blocked = rejectIfTokenLookupsBlocked(req);
+  if (blocked) return blocked;
+
   const { token, id } = await params;
   const supabase = createServiceClient();
 
@@ -20,6 +27,7 @@ export async function GET(
     .eq("portal_token", token)
     .maybeSingle();
   if (!guardian) {
+    recordTokenLookupFailure(req);
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 

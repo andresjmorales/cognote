@@ -884,7 +884,6 @@ function LessonModal({
   timezone,
   cancellationWindowHours,
   durationOptions,
-  weekStart,
   onMoved,
   onMoveRequest,
   busy,

@@ -129,3 +129,27 @@ describe("sendViaSmtp BCC delivery", () => {
     }
   });
 });
+
+describe("buildData line handling", () => {
+  const base = {
+    host: "localhost",
+    port: 1025,
+    from: "a@example.com",
+    fromHeader: "A <a@example.com>",
+    to: "b@example.com",
+    subject: "Hi",
+  };
+
+  it("normalizes LF bodies to CRLF and dot-stuffs every line", () => {
+    const data = buildData({ ...base, text: "one\n.\ntwo" });
+    expect(data).not.toMatch(/[^\r]\n/);
+    expect(data).toContain("\r\n..\r\ntwo");
+    expect(data.endsWith("\r\n.")).toBe(true);
+  });
+
+  it("keeps header values on one line", () => {
+    const data = buildData({ ...base, subject: "Hi\r\nBcc: x@evil.test", text: "t" });
+    expect(data).toContain("Subject: Hi Bcc: x@evil.test");
+    expect(data).not.toMatch(/\r\nBcc:/);
+  });
+});

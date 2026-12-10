@@ -158,7 +158,8 @@ export default function HelpPage() {
             <code className="text-xs">pk_live_…</code>
             ; not Restricted <code className="text-xs">rk_…</code> keys, and not
             test keys). Then add a webhook in Stripe Workbench → Webhooks for{" "}
-            <code className="text-xs">checkout.session.completed</code> using the
+            <code className="text-xs">checkout.session.completed</code> and{" "}
+            <code className="text-xs">checkout.session.async_payment_succeeded</code> using the
             URL shown in Payment settings. CogNote never holds platform payment
             keys for lesson tuition.
           </p>

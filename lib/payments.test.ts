@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildCheckoutSessionParams } from "@/lib/payments";
+import { buildCheckoutSessionParams, checkoutEventIsPaid } from "@/lib/payments";
 import { stripeCheckoutPrefillEmail } from "@/lib/guardians";
 
 const baseArgs = {
@@ -44,5 +44,25 @@ describe("buildCheckoutSessionParams", () => {
       customerEmail: stripeCheckoutPrefillEmail(family),
     });
     expect(params.customer_email).toBe("secondary@example.com");
+  });
+});
+
+describe("checkoutEventIsPaid", () => {
+  it("records card payments when the session completes paid", () => {
+    expect(checkoutEventIsPaid("checkout.session.completed", "paid")).toBe(true);
+  });
+
+  it("waits on delayed methods that complete unpaid", () => {
+    expect(checkoutEventIsPaid("checkout.session.completed", "unpaid")).toBe(false);
+    expect(
+      checkoutEventIsPaid("checkout.session.async_payment_succeeded", "paid")
+    ).toBe(true);
+  });
+
+  it("ignores failures and unrelated events", () => {
+    expect(
+      checkoutEventIsPaid("checkout.session.async_payment_failed", "unpaid")
+    ).toBe(false);
+    expect(checkoutEventIsPaid("checkout.session.expired", null)).toBe(false);
   });
 });
