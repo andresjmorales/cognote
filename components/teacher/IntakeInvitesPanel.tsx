@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -30,12 +31,15 @@ export function IntakeInvitesPanel({
   invites,
   studioName,
   timezone,
+  studentCap,
   open,
   onClose,
 }: {
   invites: IntakeInvite[];
   studioName: string | null;
   timezone: string;
+  /** Active-student cap on the hosted free plan; null when uncapped. */
+  studentCap?: { limit: number; active: number } | null;
   open: boolean;
   onClose: () => void;
 }) {
@@ -45,6 +49,7 @@ export function IntakeInvitesPanel({
   const [error, setError] = useState<string | null>(null);
   const [justCreated, setJustCreated] = useState<IntakeInvite | null>(null);
   const shareText = intakeShareText(studioName);
+  const atCap = studentCap != null && studentCap.active >= studentCap.limit;
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -120,6 +125,18 @@ export function IntakeInvitesPanel({
                 Make a personal link for a new family. They fill in their own
                 contact details and students, and the family is added for you.
               </p>
+              {atCap && (
+                <p className="text-sm rounded-lg border border-warning/40 bg-warning/10 px-3 py-2">
+                  You&apos;re at your {studentCap!.limit}-student limit on the
+                  free plan. Families can still fill out the form, but their
+                  students will be added as archived until you archive someone
+                  else or{" "}
+                  <Link href="/hosting" className="underline">
+                    upgrade
+                  </Link>
+                  .
+                </p>
+              )}
               <label className="flex flex-col gap-1">
                 <span className="text-xs font-semibold text-muted uppercase tracking-wide">
                   Who is it for? (optional, only you see this)
