@@ -12,16 +12,27 @@ import {
   type FamilyStudent,
 } from "@/components/teacher/FamilyForm";
 import { familyDisplayName } from "@/lib/guardians";
+import {
+  IntakeInvitesPanel,
+  type IntakeInvite,
+} from "@/components/teacher/IntakeInvitesPanel";
 
 export function FamiliesManager({
   guardians,
   students,
+  intakeInvites,
+  studioName,
+  timezone,
 }: {
   guardians: FamilyGuardian[];
   students: FamilyStudent[];
+  intakeInvites: IntakeInvite[];
+  studioName: string | null;
+  timezone: string;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState<string | "new" | null>(null);
+  const [intakeOpen, setIntakeOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<FamilyGuardian | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -56,18 +67,32 @@ export function FamiliesManager({
           />
         </div>
       ) : (
-        <div className="mb-4">
+        <div className="mb-4 flex gap-2 flex-wrap">
           <Button size="sm" onClick={() => setEditing("new")}>
             Add Family
           </Button>
+          {!intakeOpen && (
+            <Button size="sm" variant="secondary" onClick={() => setIntakeOpen(true)}>
+              Send Intake Form
+            </Button>
+          )}
         </div>
       )}
+
+      <IntakeInvitesPanel
+        invites={intakeInvites}
+        studioName={studioName}
+        timezone={timezone}
+        open={intakeOpen}
+        onClose={() => setIntakeOpen(false)}
+      />
 
       {guardians.length === 0 && editing === null ? (
         <Card className="text-center text-muted py-12">
           <p className="text-lg">No families yet</p>
           <p className="text-sm">
-            Add a family, link its students, and share the portal link.
+            Add a family yourself, or send an intake form so the parent can
+            fill in their own details.
           </p>
         </Card>
       ) : (

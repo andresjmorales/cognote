@@ -35,6 +35,7 @@ cognote/
 │   ├── (student)/
 │   │   └── practice/[token]/   # Quiz, free practice, flashcards
 │   ├── portal/[token]/         # No-login family portal
+│   ├── join/[token]/           # Public new-family intake form (single-use link)
 │   ├── api/                    # See API routes below
 │   ├── hosting/                # Self-host vs hosted Free / Pro
 │   ├── login/
@@ -72,6 +73,7 @@ teachers
   ├── studio_policies              (timezone, cancellation, make-ups, billing, BYO Stripe, AI, streaks, …)
   ├── calendar_token               (revocable token for the read-only teacher .ics feed)
   ├── guardians (families)         (name, email, revocable portal_token)
+  ├── family_intake_invites        (single-use /join/[token] link → creates a family + students)
   ├── students                     (guardian_id FK; archived_at for free-tier counting)
   │     ├── lesson_slots           (recurring weekly schedule, local time + IANA tz)
   │     │     └── lessons          (materialized occurrences)
@@ -114,6 +116,8 @@ Migrations live in `supabase/migrations/`.
 | GET/POST | `/api/guardians` | List / create families |
 | PUT/DELETE | `/api/guardians/[id]` | Update / remove family |
 | POST | `/api/guardians/[id]/rotate-token` | Revoke + reissue portal link |
+| GET/POST | `/api/intake-invites` | List open / create a single-use family intake link |
+| DELETE | `/api/intake-invites/[id]` | Cancel an unused intake link |
 | POST | `/api/teacher/calendar-token` | Rotate the teacher calendar feed link |
 | GET/POST | `/api/lessons` | List / create lesson plans |
 | PUT/DELETE | `/api/lessons/[id]` | Update / remove plan |
@@ -145,6 +149,7 @@ Migrations live in `supabase/migrations/`.
 | PUT | `/api/practice/[token]/session/[id]/complete` | Complete session |
 | GET/PUT | `/api/practice/[token]/flashcards` | Flashcard state |
 | GET | `/api/portal/[token]/calendar` | Family .ics feed |
+| POST | `/api/join/[token]` | Family intake form submit → family + students, welcome email, portal token |
 | GET | `/api/feeds/[token]/calendar` | Teacher .ics feed (lessons + studio events) |
 
 ### Cron (Bearer `CRON_SECRET`)
