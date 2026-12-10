@@ -1,7 +1,4 @@
 {
-  "regions": [
-    "pdx1"
-  ],
   "crons": [
     {
       "path": "/api/cron/event-reminders",

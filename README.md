@@ -237,6 +237,16 @@ Connect the GitHub repo and set:
 
 Use **cloud** Supabase keys on Vercel, not Docker local keys.
 
+**Set the function region next to your database.** Each page load makes several
+database calls from the server, so the server should sit in the same region as
+your Supabase project. Vercel's default (Washington, D.C., `iad1`) is only right
+if your project is in `us-east-1`. In Vercel → Project → **Settings** →
+**Functions** → **Function Region**, pick the closest match to your Supabase
+region (Supabase → Project Settings → General), e.g. `us-west-2` → Portland
+(`pdx1`), `eu-central-1` → Frankfurt (`fra1`), `ap-southeast-1` → Singapore
+(`sin1`). Visitors far away still get one long trip to the server instead of
+many long trips to the database.
+
 ### 5. Email (recommended)
 
 1. **Outbound:** [Resend](https://resend.com), verify your domain, set `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS=notifications@your-domain.com`. From-name / reply-to are per-teacher.
