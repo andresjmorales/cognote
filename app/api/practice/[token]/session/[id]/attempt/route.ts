@@ -42,6 +42,7 @@ export async function POST(
     !correctAnswer ||
     !studentAnswer ||
     noteDisplayed.length > 100 ||
+    clef.length > 20 ||
     correctAnswer.length > 100 ||
     studentAnswer.length > 100
   ) {
@@ -76,7 +77,12 @@ export async function POST(
     correct_answer: correctAnswer,
     student_answer: studentAnswer,
     is_correct: isCorrect,
-    response_time_ms: typeof responseTimeMs === "number" ? responseTimeMs : null,
+    response_time_ms:
+      typeof responseTimeMs === "number" &&
+      Number.isFinite(responseTimeMs) &&
+      responseTimeMs >= 0
+        ? Math.min(Math.round(responseTimeMs), 3_600_000)
+        : null,
   });
 
   if (attemptError) {

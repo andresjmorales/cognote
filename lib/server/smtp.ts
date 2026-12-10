@@ -164,9 +164,16 @@ export function buildData(msg: SmtpMessage): string {
     body = msg.text;
   }
 
-  const data = headers.join("\r\n") + "\r\n\r\n" + body;
-  // Dot-stuffing per RFC 5321 §4.5.2, then terminate DATA.
-  return data.replace(/\r\n\./g, "\r\n..") + "\r\n.";
+  // Header values are single lines: a CR/LF in a subject or display name
+  // would start a new header.
+  const safeHeaders = headers.map((h) => h.replace(/[\r\n]+/g, " "));
+  // SMTP lines end in CRLF; bodies are built with "\n". Normalize first so
+  // dot-stuffing (RFC 5321 §4.5.2) sees every line, then terminate DATA.
+  const data = (safeHeaders.join("\r\n") + "\r\n\r\n" + body).replace(
+    /\r?\n/g,
+    "\r\n"
+  );
+  return data.replace(/(^|\r\n)\./g, "$1..") + "\r\n.";
 }
 
 function buildAlternativePart(msg: SmtpMessage): string {

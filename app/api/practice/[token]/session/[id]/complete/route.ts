@@ -36,7 +36,9 @@ export async function PUT(
   const { error } = await supabase
     .from("practice_sessions")
     .update({ completed_at: new Date().toISOString() })
-    .eq("id", sessionId);
+    .eq("id", sessionId)
+    // A retried or repeated completion keeps the first timestamp.
+    .is("completed_at", null);
 
   if (error) {
     console.error("Failed to complete session:", error);
