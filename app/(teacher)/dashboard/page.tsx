@@ -1,11 +1,20 @@
+import { stringFromUserMetadata } from "@/lib/onboarding";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { familyDisplayName } from "@/lib/guardians";
 import { ageFromBirthdate } from "@/lib/students";
 import { isActiveStudentPlan } from "@/lib/student-plans";
-import { materializeLessons, getPolicy } from "@/lib/server/scheduling";
+import {
+  fetchOccurrenceKeys,
+  fetchRescheduledFrom,
+  getPolicy,
+  insertOccurrences,
+  missingOccurrences,
+  occurrenceRows,
+  possibleTodays,
+} from "@/lib/server/scheduling";
 import {
   addDays,
   startOfWeek,
@@ -13,6 +22,7 @@ import {
   formatLessonTime,
   formatLessonDate,
   oneToOne,
+  type SlotRow,
 } from "@/lib/schedule";
 import type { AttendanceStatus } from "@/lib/supabase/types";
 import { DASHBOARD_STUDENT_PREVIEW_LIMIT } from "@/lib/ui-constants";
@@ -67,52 +77,77 @@ interface StudentRow {
 
 export default async function DashboardPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
 
   if (!user) return null;
 
-  const policy = await getPolicy(supabase, user.id);
-  const today = toLocalDateString(new Date(), policy.timezone);
-  await materializeLessons(supabase, user.id, today, addDays(today, 28));
-
+  // Everything that does not need the teacher's timezone loads together,
+  // including which upcoming slot occurrences already exist; lessons are only
+  // materialized when one is missing (rare), instead of on every visit.
+  const { earliest, latest } = possibleTodays();
   const [
+    policy,
+    { data: slots },
+    moved,
+    existing,
     { data: studentsData },
     { data: recentSessionsData },
-    { data: upcomingLessonsData },
-    { data: recentLessonsData },
-  ] =
+  ] = await Promise.all([
+    getPolicy(supabase, user.id),
+    supabase
+      .from("lesson_slots")
+      .select("*")
+      .eq("teacher_id", user.id)
+      .eq("active", true),
+    fetchRescheduledFrom(supabase, user.id),
+    fetchOccurrenceKeys(supabase, user.id, earliest, addDays(latest, 28)),
+    supabase
+      .from("students")
+      .select(
+        `
+        id, name, birthdate, created_at,
+        guardians ( name, family_name ),
+        student_plans (
+          id, unassigned_at,
+          practice_sessions (
+            id, started_at, completed_at, total_correct, total_questions
+          )
+        )
+      `
+      )
+      .eq("teacher_id", user.id)
+      .order("name"),
+    supabase
+      .from("practice_sessions")
+      .select(
+        `
+        id, mode, started_at, completed_at, total_correct, total_questions,
+        student_plans!inner (
+          students!inner ( id, name, teacher_id ),
+          plans!inner ( name )
+        )
+      `
+      )
+      .order("started_at", { ascending: false })
+      .limit(10),
+  ]);
+  const today = toLocalDateString(new Date(), policy.timezone);
+  await insertOccurrences(
+    supabase,
+    missingOccurrences(
+      occurrenceRows(
+        (slots ?? []) as SlotRow[],
+        moved,
+        today,
+        addDays(today, 28),
+        policy.timezone
+      ),
+      existing
+    )
+  );
+
+  const [{ data: upcomingLessonsData }, { data: recentLessonsData }] =
     await Promise.all([
-      supabase
-        .from("students")
-        .select(
-          `
-          id, name, birthdate, created_at,
-          guardians ( name, family_name ),
-          student_plans (
-            id, unassigned_at,
-            practice_sessions (
-              id, started_at, completed_at, total_correct, total_questions
-            )
-          )
-        `
-        )
-        .eq("teacher_id", user.id)
-        .order("name"),
-      supabase
-        .from("practice_sessions")
-        .select(
-          `
-          id, mode, started_at, completed_at, total_correct, total_questions,
-          student_plans!inner (
-            students!inner ( id, name, teacher_id ),
-            plans!inner ( name )
-          )
-        `
-        )
-        .order("started_at", { ascending: false })
-        .limit(10),
       supabase
         .from("lessons")
         .select(
@@ -167,7 +202,7 @@ export default async function DashboardPage() {
     weeklyQuestions > 0 ? Math.round((weeklyCorrect / weeklyQuestions) * 100) : null;
   const dashboardTitle =
     policy.studio_name?.trim() ||
-    user.user_metadata?.display_name?.trim() ||
+    stringFromUserMetadata(user.user_metadata, "display_name") ||
     "Dashboard";
 
   const activeAssignmentCount = students.reduce(

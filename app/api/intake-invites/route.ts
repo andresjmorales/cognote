@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { generateShortToken } from "@/lib/token";
 import { intakeExpiryFrom } from "@/lib/intake";
 import { parseBody, intakeInviteCreateSchema } from "@/lib/server/api-schemas";
@@ -9,9 +9,7 @@ const INVITE_COLUMNS = "id, token, label, expires_at, completed_at, created_at";
 /** Open (unused) intake links, newest first. */
 export async function GET() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -32,9 +30,7 @@ export async function GET() {
 /** Create a single-use intake link for a new family. */
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

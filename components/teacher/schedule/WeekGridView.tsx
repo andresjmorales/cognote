@@ -572,7 +572,6 @@ export function WeekGridView({
           0,
           Math.max(0, gridTop + anchorTop - stripHeight - 8)
         );
-        element.dataset.scrollReady = "true";
         return;
       }
       if (anchor === null) {
@@ -591,7 +590,6 @@ export function WeekGridView({
           )
         );
       }
-      element.dataset.scrollReady = "true";
     };
 
     // The first layout pass can measure before the scroll body has its final
@@ -606,7 +604,13 @@ export function WeekGridView({
     // The scroller can still be short when the first paint lands (sticky
     // header/font metrics), then grow after the browser has clamped the
     // assignment. One deferred pass after layout is the reliable settle.
-    const settleTimer = window.setTimeout(applyAnchor, 120);
+    // scrollReady marks that last pass: until then the parking can still
+    // move the scroll position (tests wait on it before measuring).
+    element.dataset.scrollReady = "false";
+    const settleTimer = window.setTimeout(() => {
+      applyAnchor();
+      element.dataset.scrollReady = "true";
+    }, 120);
     return () => {
       cancelAnimationFrame(firstFrame);
       if (secondFrame) cancelAnimationFrame(secondFrame);

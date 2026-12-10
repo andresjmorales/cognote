@@ -74,4 +74,47 @@ describe("withStudioNoteNames", () => {
       symbols: [],
     });
   });
+
+  describe("with the note-naming setting embedded in the plan row", () => {
+    const throwingClient = {
+      from: () => {
+        throw new Error("no query expected when the setting is embedded");
+      },
+    } as unknown as SupabaseClient;
+
+    it("uses the embedded setting without a query, and drops the embed", async () => {
+      const out = (await withStudioNoteNames(throwingClient, {
+        ...plan,
+        teachers: { studio_policies: { note_naming_system: "uk" } },
+      })) as Record<string, unknown> & { symbols: { term: string }[] };
+
+      expect(out.symbols.map((s) => s.term)).toEqual(["Minim", "Sharp"]);
+      expect(out).not.toHaveProperty("teachers");
+      expect(out).not.toHaveProperty("teacher_id");
+    });
+
+    it("reads array-shaped embeds and falls back when the studio has no policy", async () => {
+      const arrayShaped = (await withStudioNoteNames(throwingClient, {
+        ...plan,
+        teachers: [{ studio_policies: [{ note_naming_system: "uk" }] }],
+      })) as { symbols: { term: string }[] };
+      const noPolicy = (await withStudioNoteNames(throwingClient, {
+        ...plan,
+        teachers: { studio_policies: null },
+      })) as { symbols: { term: string }[] };
+
+      expect(arrayShaped.symbols[0].term).toBe("Minim");
+      expect(noPolicy.symbols[0].term).toBe("Half Note");
+    });
+
+    it("drops the embed from symbol-less plans too", async () => {
+      const out = await withStudioNoteNames(throwingClient, {
+        teacher_id: "teacher-1",
+        name: "Notes",
+        symbols: [],
+        teachers: { studio_policies: { note_naming_system: "uk" } },
+      });
+      expect(out).toEqual({ name: "Notes", symbols: [] });
+    });
+  });
 });

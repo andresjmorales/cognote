@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { BULK_ATTENDANCE_STATUSES } from "@/lib/schedule";
 import { getPolicy } from "@/lib/server/scheduling";
 import { requestOrigin } from "@/lib/server/http";
@@ -15,9 +15,7 @@ const MAX_IDS = 50;
  */
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -45,11 +43,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { data: owned } = await supabase
-    .from("lessons")
-    .select("id")
-    .eq("teacher_id", user.id)
-    .in("id", ids);
+  const [{ data: owned }, policy] = await Promise.all([
+    supabase
+      .from("lessons")
+      .select("id")
+      .eq("teacher_id", user.id)
+      .in("id", ids),
+    status === "teacher_cancel" && notifyFamily
+      ? getPolicy(supabase, user.id)
+      : null,
+  ]);
 
   const ownedIds = new Set((owned ?? []).map((l) => l.id));
   const now = new Date().toISOString();
@@ -57,10 +60,6 @@ export async function POST(req: NextRequest) {
   let emailed = 0;
   const failed: { id: string; error: string }[] = [];
   const successfullyCancelledIds: string[] = [];
-  const policy =
-    status === "teacher_cancel" && notifyFamily
-      ? await getPolicy(supabase, user.id)
-      : null;
   const origin = requestOrigin(req);
 
   for (const id of ids) {

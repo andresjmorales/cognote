@@ -1,9 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   DEFAULT_POLICY,
+  addDays,
   computeOccurrences,
   normalizeDurationRates,
   type StudioPolicy,
+  type OccurrenceInsert,
   type SlotRow,
 } from "@/lib/schedule";
 import { rescheduleSkipKeys } from "@/lib/reschedule";
@@ -51,30 +53,116 @@ export async function materializeLessons(
   /** Pass the policy when the caller already loaded it, to skip a round trip. */
   knownPolicy?: StudioPolicy
 ): Promise<void> {
-  const [policy, { data: slots }, { data: moved }] = await Promise.all([
+  const [policy, { data: slots }, moved, existing] = await Promise.all([
     knownPolicy ?? getPolicy(supabase, teacherId),
     supabase
       .from("lesson_slots")
       .select("*")
       .eq("teacher_id", teacherId)
       .eq("active", true),
-    // Lessons the teacher moved away from their slot occurrence.
-    supabase
-      .from("lessons")
-      .select("slot_id, rescheduled_from_date")
-      .eq("teacher_id", teacherId)
-      .not("rescheduled_from_date", "is", null),
+    fetchRescheduledFrom(supabase, teacherId),
+    fetchOccurrenceKeys(supabase, teacherId, from, to),
   ]);
 
-  const skip = rescheduleSkipKeys(
-    (moved ?? []) as { slot_id: string | null; rescheduled_from_date: string | null }[]
+  await insertOccurrences(
+    supabase,
+    missingOccurrences(
+      occurrenceRows((slots ?? []) as SlotRow[], moved, from, to, policy.timezone),
+      existing
+    )
   );
+}
 
-  const rows = ((slots ?? []) as SlotRow[])
-    .flatMap((slot) => computeOccurrences(slot, from, to, policy.timezone))
+export type RescheduledFromRow = {
+  slot_id: string | null;
+  rescheduled_from_date: string | null;
+};
+
+/** Lessons the teacher moved away from their slot occurrence. */
+export async function fetchRescheduledFrom(
+  supabase: SupabaseClient,
+  teacherId: string
+): Promise<RescheduledFromRow[]> {
+  const { data } = await supabase
+    .from("lessons")
+    .select("slot_id, rescheduled_from_date")
+    .eq("teacher_id", teacherId)
+    .not("rescheduled_from_date", "is", null);
+  return (data ?? []) as RescheduledFromRow[];
+}
+
+/**
+ * The lesson rows active slots produce for [from, to] (inclusive local
+ * dates), minus occurrences the teacher moved elsewhere. Inactive slots
+ * produce none, so callers can pass every slot they loaded.
+ */
+export function occurrenceRows(
+  slots: SlotRow[],
+  moved: RescheduledFromRow[],
+  from: string,
+  to: string,
+  timeZone: string
+): OccurrenceInsert[] {
+  const skip = rescheduleSkipKeys(moved);
+  return slots
+    .flatMap((slot) => computeOccurrences(slot, from, to, timeZone))
     .filter((row) => !skip.has(`${row.slot_id}|${row.lesson_date}`));
-  if (rows.length === 0) return;
+}
 
+/**
+ * The (slot, date) occurrences that already have a lesson row in [from, to].
+ * Read alongside a page's other queries, it lets the page skip the upsert
+ * (a round trip and a write) on the usual visit, where nothing is missing.
+ * On a failed or truncated read some keys just look missing, and the upsert
+ * of those is a harmless no-op, so this can only cost time, never lessons.
+ */
+export async function fetchOccurrenceKeys(
+  supabase: SupabaseClient,
+  teacherId: string,
+  from: string,
+  to: string
+): Promise<Set<string>> {
+  const { data, error } = await supabase
+    .from("lessons")
+    .select("slot_id, lesson_date")
+    .eq("teacher_id", teacherId)
+    .not("slot_id", "is", null)
+    .gte("lesson_date", from)
+    .lte("lesson_date", to);
+  if (error) return new Set();
+  return new Set(
+    ((data ?? []) as { slot_id: string; lesson_date: string }[]).map(
+      (row) => `${row.slot_id}|${row.lesson_date}`
+    )
+  );
+}
+
+export function missingOccurrences(
+  rows: OccurrenceInsert[],
+  existing: Set<string>
+): OccurrenceInsert[] {
+  return rows.filter((row) => !existing.has(`${row.slot_id}|${row.lesson_date}`));
+}
+
+/**
+ * The span of local dates "today" can be anywhere, from the UTC date alone.
+ * Lets a page start date-ranged queries before it has loaded the teacher's
+ * timezone, then narrow to the exact local dates in memory.
+ */
+export function possibleTodays(now: Date = new Date()): { earliest: string; latest: string } {
+  const utcToday = now.toISOString().slice(0, 10);
+  return { earliest: addDays(utcToday, -1), latest: addDays(utcToday, 1) };
+}
+
+/**
+ * Insert occurrences that do not exist yet; existing lessons are untouched
+ * (ON CONFLICT DO NOTHING also covers a concurrent request inserting them).
+ */
+export async function insertOccurrences(
+  supabase: SupabaseClient,
+  rows: OccurrenceInsert[]
+): Promise<void> {
+  if (rows.length === 0) return;
   const { error } = await supabase.from("lessons").upsert(rows, {
     onConflict: "slot_id,lesson_date",
     ignoreDuplicates: true,

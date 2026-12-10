@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { Card } from "@/components/ui/card";
 import { UploadMusicForm } from "@/components/music/UploadMusicForm";
 import { AssignSheetMusicButton } from "@/components/music/AssignSheetMusicButton";
@@ -23,9 +23,7 @@ export default async function MusicLibraryPage({
 }) {
   const params = await searchParams;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
   if (!user) return null;
 
   const [{ data: items }, { data: students }] = await Promise.all([

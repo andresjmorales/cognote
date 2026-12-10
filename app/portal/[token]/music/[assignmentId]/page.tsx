@@ -56,30 +56,33 @@ export default async function PortalSheetMusicPage({
   const { token, assignmentId } = await params;
   const supabase = createServiceClient();
 
-  const { data: guardian } = await supabase
-    .from("guardians")
-    .select("id, teacher_id, students ( id, name )")
-    .eq("portal_token", token)
-    .maybeSingle();
+  // The assignment loads alongside the guardian; nothing about it is shown
+  // until it is checked against the guardian's students below.
+  const [{ data: guardian }, { data: assignment }] = await Promise.all([
+    supabase
+      .from("guardians")
+      .select("id, teacher_id, students ( id, name )")
+      .eq("portal_token", token)
+      .maybeSingle(),
+    supabase
+      .from("sheet_music_assignments")
+      .select(
+        `
+        id, student_id, assignment_note, due_date, unassigned_at,
+        music_library_items (
+          id, title, composer, arranger, format, attribution, license_code, license_url, source_url
+        )
+      `
+      )
+      .eq("id", assignmentId)
+      .maybeSingle(),
+  ]);
 
   if (!guardian) notFound();
 
   const students = (guardian.students ?? []) as { id: string; name: string }[];
   const studentIds = new Set(students.map((s) => s.id));
   const nameById = new Map(students.map((s) => [s.id, s.name]));
-
-  const { data: assignment } = await supabase
-    .from("sheet_music_assignments")
-    .select(
-      `
-      id, student_id, assignment_note, due_date, unassigned_at,
-      music_library_items (
-        id, title, composer, arranger, format, attribution, license_code, license_url, source_url
-      )
-    `
-    )
-    .eq("id", assignmentId)
-    .maybeSingle();
 
   if (
     !assignment ||

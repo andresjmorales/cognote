@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { oneToOne, toLocalDateString } from "@/lib/schedule";
 import { getPolicy } from "@/lib/server/scheduling";
 import { planLessonMove, findMoveConflicts } from "@/lib/reschedule";
@@ -24,9 +24,7 @@ export async function PUT(
 ) {
   const { id } = await params;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
 
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -54,14 +52,17 @@ export async function PUT(
     body.durationMinutes !== undefined;
 
   if (hasMove) {
-    const { data: lesson, error: loadError } = await supabase
-      .from("lessons")
-      .select(
-        "id, student_id, slot_id, lesson_date, starts_at, duration_minutes, rescheduled_from_date, attendance!lesson_id ( id )"
-      )
-      .eq("id", id)
-      .eq("teacher_id", user.id)
-      .maybeSingle();
+    const [{ data: lesson, error: loadError }, policy] = await Promise.all([
+      supabase
+        .from("lessons")
+        .select(
+          "id, student_id, slot_id, lesson_date, starts_at, duration_minutes, rescheduled_from_date, attendance!lesson_id ( id )"
+        )
+        .eq("id", id)
+        .eq("teacher_id", user.id)
+        .maybeSingle(),
+      getPolicy(supabase, user.id),
+    ]);
 
     if (loadError) {
       return NextResponse.json({ error: loadError.message }, { status: 500 });
@@ -77,7 +78,6 @@ export async function PUT(
       );
     }
 
-    const policy = await getPolicy(supabase, user.id);
     const plan = planLessonMove(body, lesson, policy.timezone);
     if (!plan.ok) {
       return NextResponse.json({ error: plan.error }, { status: 400 });
@@ -246,9 +246,7 @@ export async function DELETE(
 ) {
   const { id } = await params;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
 
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient, getSessionUser } from "@/lib/supabase/server";
 import {
   SHEET_MUSIC_BUCKET,
   sha256Hex,
@@ -67,9 +67,7 @@ async function fetchFromAllowedHosts(startUrl: string): Promise<Response | null>
  */
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

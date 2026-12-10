@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { getPolicy } from "@/lib/server/scheduling";
 import { formatEventWhen } from "@/lib/events";
 import { Card } from "@/components/ui/card";
@@ -77,23 +77,23 @@ function EventList({ items, empty }: { items: EventRow[]; empty: string }) {
 
 export default async function EventsPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
   if (!user) return null;
 
-  const policy = await getPolicy(supabase, user.id);
-  const { data: events } = await supabase
-    .from("events")
-    .select(
+  const [policy, { data: events }] = await Promise.all([
+    getPolicy(supabase, user.id),
+    supabase
+      .from("events")
+      .select(
+        `
+        id, title, location, starts_at, ends_at,
+        event_students ( id ),
+        event_rsvps ( status )
       `
-      id, title, location, starts_at, ends_at,
-      event_students ( id ),
-      event_rsvps ( status )
-    `
-    )
-    .eq("teacher_id", user.id)
-    .order("starts_at", { ascending: false });
+      )
+      .eq("teacher_id", user.id)
+      .order("starts_at", { ascending: false }),
+  ]);
 
   const rows = buildEventRows(
     (events ?? []) as unknown as EventListRow[],

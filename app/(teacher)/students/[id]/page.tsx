@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { Card } from "@/components/ui/card";
 import { CopyLinkClient } from "@/components/teacher/CopyLinkClient";
 import { AssignPlanToStudentButton } from "@/components/teacher/AssignPlanToStudentButton";
@@ -27,7 +27,7 @@ import { loadCreditBalances } from "@/lib/server/credits";
 import { familyDisplayName } from "@/lib/guardians";
 import { isActiveStudentPlan } from "@/lib/student-plans";
 import { formatLabel, isActiveSheetMusicAssignment } from "@/lib/sheet-music";
-import { oneToOne, toLocalDateString } from "@/lib/schedule";
+import { oneToOne } from "@/lib/schedule";
 import type { MusicFormat } from "@/lib/supabase/types";
 
 interface StudentPlanSessionRow {
@@ -90,12 +90,13 @@ export default async function StudentDetailPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
 
   if (!user) return null;
 
+  // One round: the queries that need the studio policy start as soon as it
+  // arrives instead of after everything else.
+  const policyPending = getPolicy(supabase, user.id);
   const [
     { data: student },
     { data: studentPlansData },
@@ -107,6 +108,10 @@ export default async function StudentDetailPage({
     { data: attendedLessonsData },
     { data: lessonNoteRows },
     policy,
+    { data: attempts },
+    streakSummary,
+    creditPackages,
+    { data: activeSlot },
   ] = await Promise.all([
     supabase
       .from("students")
@@ -168,7 +173,25 @@ export default async function StudentDetailPage({
       )
       .eq("lessons.student_id", id)
       .order("updated_at", { ascending: false }),
-    getPolicy(supabase, user.id),
+    policyPending,
+    // Every attempt in this student's practice sessions, filtered through the
+    // join rather than by a list of session ids from the query above.
+    supabase
+      .from("note_attempts")
+      .select(
+        "note_displayed, is_correct, practice_sessions!inner ( student_plans!inner () )"
+      )
+      .eq("practice_sessions.student_plans.student_id", id),
+    loadStudentStreakSummary(supabase, id, policyPending),
+    loadCreditBalances(supabase, user.id, policyPending, [id]),
+    supabase
+      .from("lesson_slots")
+      .select("duration_minutes, rate_cents")
+      .eq("student_id", id)
+      .eq("active", true)
+      .order("start_date", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
 
   if (!student) notFound();
@@ -246,14 +269,6 @@ export default async function StudentDetailPage({
   const overallAccuracy =
     totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : null;
 
-  const sessionIds = allSessions.map((s) => s.id);
-  const { data: attempts } = sessionIds.length > 0
-    ? await supabase
-        .from("note_attempts")
-        .select("note_displayed, is_correct")
-        .in("session_id", sessionIds)
-    : { data: [] };
-
   const noteStats: Record<string, { correct: number; total: number }> = {};
   ((attempts ?? []) as NoteAttemptRow[]).forEach((a) => {
     if (!noteStats[a.note_displayed]) {
@@ -274,26 +289,6 @@ export default async function StudentDetailPage({
   const isMusicalNote = (s: string) => /^[A-G][b#]?\d$/.test(s);
   const noteItems = allItems.filter((i) => isMusicalNote(i.note));
   const conceptItems = allItems.filter((i) => !isMusicalNote(i.note));
-
-  const [streakSummary, creditPackages, { data: activeSlot }] =
-    await Promise.all([
-      loadStudentStreakSummary(supabase, id, policy),
-      loadCreditBalances(
-        supabase,
-        user.id,
-        policy,
-        [id],
-        toLocalDateString(new Date(), policy.timezone)
-      ),
-      supabase
-        .from("lesson_slots")
-        .select("duration_minutes, rate_cents")
-        .eq("student_id", id)
-        .eq("active", true)
-        .order("start_date", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-    ]);
 
   return (
     <div>

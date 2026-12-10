@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { sendEmail } from "@/lib/email";
 import {
   familyEmailRecipients,
@@ -27,28 +27,30 @@ export async function PUT(
 ) {
   const { id } = await params;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
 
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { data: lesson } = await supabase
-    .from("lessons")
-    .select(
-      "id, lesson_date, starts_at, students ( name, guardians ( name, email, secondary_name, secondary_email, email_recipients, portal_token ) ), attendance!lesson_id ( status )"
-    )
-    .eq("id", id)
-    .eq("teacher_id", user.id)
-    .single();
+  const payload = await req.json();
+
+  // Emailing needs the studio policy; load it alongside the lesson.
+  const [{ data: lesson }, loadedPolicy] = await Promise.all([
+    supabase
+      .from("lessons")
+      .select(
+        "id, lesson_date, starts_at, students ( name, guardians ( name, email, secondary_name, secondary_email, email_recipients, portal_token ) ), attendance!lesson_id ( status )"
+      )
+      .eq("id", id)
+      .eq("teacher_id", user.id)
+      .single(),
+    payload?.sendEmail ? getPolicy(supabase, user.id) : null,
+  ]);
 
   if (!lesson) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
-
-  const payload = await req.json();
   const familyBody =
     typeof payload.body === "string" ? payload.body.trim() : "";
   const privateBody =
@@ -90,7 +92,7 @@ export async function PUT(
       if (!student || !family || recipients.length === 0) {
         emailError = "No family email on file for this student";
       } else {
-        const policy = await getPolicy(supabase, user.id);
+        const policy = loadedPolicy ?? (await getPolicy(supabase, user.id));
         const when = `${formatLessonDate(lesson.starts_at, policy.timezone, "long")} at ${formatLessonTime(lesson.starts_at, policy.timezone)}`;
         const signature = policy.studio_name
           ? `— ${policy.studio_name} (sent via CogNote Studio)`

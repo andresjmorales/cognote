@@ -8,7 +8,7 @@ import {
   type CreditPackageInput,
 } from "@/lib/credits";
 import type { StudioPolicy } from "@/lib/schedule";
-import { oneToOne } from "@/lib/schedule";
+import { oneToOne, toLocalDateString } from "@/lib/schedule";
 import type { AttendanceStatus, InvoiceStatus } from "@/lib/supabase/types";
 import { getInvoicedLessonIds } from "@/lib/server/billing";
 
@@ -178,14 +178,19 @@ interface PendingLessonRow {
 export async function loadCreditBalances(
   supabase: SupabaseClient,
   teacherId: string,
-  policy: StudioPolicy,
+  /** May still be loading: the packages query does not wait for it. */
+  policyOrPending: StudioPolicy | PromiseLike<StudioPolicy>,
   studentIds: string[],
-  today: string
+  /** The studio's local date; derived from the policy's timezone if omitted. */
+  todayOrDerived?: string
 ): Promise<CreditPackageWithBalance[]> {
+  const [allPackages, policy] = await Promise.all([
+    loadCreditPackages(supabase, teacherId, { studentIds }),
+    policyOrPending,
+  ]);
+  const today = todayOrDerived ?? toLocalDateString(new Date(), policy.timezone);
   // A void package invoice means the sale didn't happen; nothing to show.
-  const packages = (
-    await loadCreditPackages(supabase, teacherId, { studentIds })
-  ).filter((p) => p.invoiceStatus !== "void");
+  const packages = allPackages.filter((p) => p.invoiceStatus !== "void");
   if (packages.length === 0) return [];
 
   const usable = packages.filter((p) => p.active);
