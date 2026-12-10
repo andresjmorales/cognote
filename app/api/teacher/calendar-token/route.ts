@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { generateShortToken } from "@/lib/token";
 
@@ -6,7 +6,7 @@ import { generateShortToken } from "@/lib/token";
  * Rotate the teacher's calendar-feed token. The old feed URL stops working
  * immediately — this is the revocation mechanism the feed token has.
  */
-export async function POST(_req: NextRequest) {
+export async function POST() {
   const supabase = await createClient();
   const {
     data: { user },

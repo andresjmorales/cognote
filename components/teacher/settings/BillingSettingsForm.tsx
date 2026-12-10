@@ -276,7 +276,7 @@ export function BillingSettingsForm({ policy }: { policy: StudioPolicy }) {
             <option value="manual">Month-to-date (1st through today)</option>
           </select>
           <span className="block text-xs text-muted mt-1">
-            Pre-fills the Generate dialog's date range. Monthly auto-drafts are
+            Pre-fills the Generate dialog&apos;s date range. Monthly auto-drafts are
             controlled by the checkbox below.
           </span>
         </label>
