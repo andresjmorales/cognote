@@ -4,6 +4,7 @@ import {
   computeOccurrences,
   normalizeDurationRates,
   type StudioPolicy,
+  type OccurrenceInsert,
   type SlotRow,
 } from "@/lib/schedule";
 import { rescheduleSkipKeys } from "@/lib/reschedule";
@@ -51,30 +52,64 @@ export async function materializeLessons(
   /** Pass the policy when the caller already loaded it, to skip a round trip. */
   knownPolicy?: StudioPolicy
 ): Promise<void> {
-  const [policy, { data: slots }, { data: moved }] = await Promise.all([
+  const [policy, { data: slots }, moved] = await Promise.all([
     knownPolicy ?? getPolicy(supabase, teacherId),
     supabase
       .from("lesson_slots")
       .select("*")
       .eq("teacher_id", teacherId)
       .eq("active", true),
-    // Lessons the teacher moved away from their slot occurrence.
-    supabase
-      .from("lessons")
-      .select("slot_id, rescheduled_from_date")
-      .eq("teacher_id", teacherId)
-      .not("rescheduled_from_date", "is", null),
+    fetchRescheduledFrom(supabase, teacherId),
   ]);
 
-  const skip = rescheduleSkipKeys(
-    (moved ?? []) as { slot_id: string | null; rescheduled_from_date: string | null }[]
+  await insertOccurrences(
+    supabase,
+    occurrenceRows((slots ?? []) as SlotRow[], moved, from, to, policy.timezone)
   );
+}
 
-  const rows = ((slots ?? []) as SlotRow[])
-    .flatMap((slot) => computeOccurrences(slot, from, to, policy.timezone))
+export type RescheduledFromRow = {
+  slot_id: string | null;
+  rescheduled_from_date: string | null;
+};
+
+/** Lessons the teacher moved away from their slot occurrence. */
+export async function fetchRescheduledFrom(
+  supabase: SupabaseClient,
+  teacherId: string
+): Promise<RescheduledFromRow[]> {
+  const { data } = await supabase
+    .from("lessons")
+    .select("slot_id, rescheduled_from_date")
+    .eq("teacher_id", teacherId)
+    .not("rescheduled_from_date", "is", null);
+  return (data ?? []) as RescheduledFromRow[];
+}
+
+/**
+ * The lesson rows active slots produce for [from, to] (inclusive local
+ * dates), minus occurrences the teacher moved elsewhere. Inactive slots
+ * produce none, so callers can pass every slot they loaded.
+ */
+export function occurrenceRows(
+  slots: SlotRow[],
+  moved: RescheduledFromRow[],
+  from: string,
+  to: string,
+  timeZone: string
+): OccurrenceInsert[] {
+  const skip = rescheduleSkipKeys(moved);
+  return slots
+    .flatMap((slot) => computeOccurrences(slot, from, to, timeZone))
     .filter((row) => !skip.has(`${row.slot_id}|${row.lesson_date}`));
-  if (rows.length === 0) return;
+}
 
+/** Insert occurrences that do not exist yet; existing lessons are untouched. */
+export async function insertOccurrences(
+  supabase: SupabaseClient,
+  rows: OccurrenceInsert[]
+): Promise<void> {
+  if (rows.length === 0) return;
   const { error } = await supabase.from("lessons").upsert(rows, {
     onConflict: "slot_id,lesson_date",
     ignoreDuplicates: true,

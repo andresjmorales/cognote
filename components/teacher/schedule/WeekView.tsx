@@ -13,6 +13,7 @@ import {
   formatLessonTime,
   formatLessonDate,
   formatWallClockTime,
+  startOfWeek,
   toLocalDateString,
   zonedTimeToUtc,
   ATTENDANCE_LABELS,
@@ -27,6 +28,7 @@ import {
   STATUS_STYLES,
   WeekGridView,
 } from "./WeekGridView";
+import { useWeekTransition } from "./useWeekTransition";
 
 export interface WeekLesson {
   id: string;
@@ -147,6 +149,10 @@ export function WeekView({
   const moveTokenRef = useRef(0);
   const modalOriginRef = useRef<HTMLElement | null>(null);
   const modalReturnLessonRef = useRef<string | null>(null);
+  const weekNav = useWeekTransition(weekStart);
+  const prevWeek = addDays(weekNav.shownWeek, -7);
+  const nextWeek = addDays(weekNav.shownWeek, 7);
+  const todayWeek = startOfWeek(today);
 
   function openLessonModal(lesson: WeekLesson): void {
     modalOriginRef.current =
@@ -495,7 +501,10 @@ export function WeekView({
     byDay.set(lesson.lessonDate, list);
   }
 
-  const weekLabel = `${fmtDate(weekStart)} – ${fmtDate(addDays(weekStart, 6))}`;
+  // Follows a pending click right away; the lessons below catch up.
+  const weekLabel = `${fmtDate(weekNav.shownWeek)} – ${fmtDate(
+    addDays(weekNav.shownWeek, 6)
+  )}`;
   const gridLessons = useMemo(
     () =>
       effectiveLessons.map((lesson) => {
@@ -534,15 +543,23 @@ export function WeekView({
         <div className="flex min-w-0 items-start justify-between gap-2 md:w-auto md:items-center">
           <div className="flex items-center gap-2">
             <Link
-              href={`/schedule?week=${addDays(weekStart, -7)}`}
+              href={`/schedule?week=${prevWeek}`}
+              onClick={weekNav.navigateTo(prevWeek)}
               className="flex items-center justify-center w-9 h-9 rounded-lg border border-border bg-surface text-foreground hover:bg-surface-dim hover:border-primary/50 transition-colors"
               aria-label="Previous week"
             >
               <ChevronIcon direction="left" />
             </Link>
-            <span className="font-medium text-sm min-w-24 text-center">{weekLabel}</span>
+            <span
+              ref={weekNav.labelRef}
+              aria-live="polite"
+              className="font-medium text-sm min-w-24 text-center"
+            >
+              {weekLabel}
+            </span>
             <Link
-              href={`/schedule?week=${addDays(weekStart, 7)}`}
+              href={`/schedule?week=${nextWeek}`}
+              onClick={weekNav.navigateTo(nextWeek)}
               className="flex items-center justify-center w-9 h-9 rounded-lg border border-border bg-surface text-foreground hover:bg-surface-dim hover:border-primary/50 transition-colors"
               aria-label="Next week"
             >
@@ -550,6 +567,7 @@ export function WeekView({
             </Link>
             <Link
               href="/schedule"
+              onClick={weekNav.navigateTo(todayWeek)}
               className="ml-1 hidden text-xs text-primary hover:underline md:inline"
             >
               Today
@@ -558,6 +576,7 @@ export function WeekView({
           <div className="flex min-w-0 flex-col items-end gap-1 md:hidden">
             <Link
               href="/schedule"
+              onClick={weekNav.navigateTo(todayWeek)}
               className="rounded-lg border border-primary/40 bg-primary/5 px-2.5 py-1.5 text-xs font-semibold text-primary"
             >
               Today
@@ -636,6 +655,14 @@ export function WeekView({
         </div>
       </div>
 
+      <div ref={weekNav.clipRef}>
+      <div
+        ref={weekNav.bodyRef}
+        aria-busy={weekNav.isPending}
+        className={`transition-opacity duration-150 ${
+          weekNav.isPending ? "opacity-50" : ""
+        }`}
+      >
       {view === "calendar" ? (
         <>
           <p
@@ -766,6 +793,8 @@ export function WeekView({
         })}
         </div>
       )}
+      </div>
+      </div>
 
       {openLesson && (
         <LessonModal

@@ -27,6 +27,21 @@ export async function createClient() {
   );
 }
 
+/**
+ * The signed-in user's id, read from the verified session JWT. With the
+ * project's asymmetric signing keys this verifies locally against a cached
+ * JWKS, with no Auth round trip (getUser costs one per call). The proxy has
+ * already validated the session with the Auth server on this request; RLS
+ * still scopes every query to the token's user.
+ */
+export async function getSessionUserId(
+  supabase: Awaited<ReturnType<typeof createClient>>
+): Promise<string | null> {
+  const { data, error } = await supabase.auth.getClaims();
+  if (error || !data) return null;
+  return typeof data.claims.sub === "string" ? data.claims.sub : null;
+}
+
 export function createServiceClient() {
   return createJsClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

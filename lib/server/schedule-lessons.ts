@@ -132,3 +132,28 @@ export async function fetchOverlappingLessons(
     (a, b) => a.starts_at.localeCompare(b.starts_at) || a.id.localeCompare(b.id)
   );
 }
+
+/**
+ * Complete lesson rows for specific slot occurrences, such as the ones a
+ * render has just materialized. A caller must not repeat its
+ * fetchOverlappingLessons call for this: Next memoizes identical GETs within
+ * one server render, so the repeat would return the first, stale response.
+ */
+export async function fetchSlotOccurrences(
+  supabase: SupabaseClient,
+  teacherId: string,
+  occurrences: { slot_id: string; lesson_date: string }[]
+): Promise<ScheduleLessonRow[]> {
+  if (occurrences.length === 0) return [];
+  const wanted = new Set(occurrences.map((o) => `${o.slot_id}|${o.lesson_date}`));
+  const { data, error } = await supabase
+    .from("lessons")
+    .select(DETAIL_SELECT)
+    .eq("teacher_id", teacherId)
+    .in("slot_id", [...new Set(occurrences.map((o) => o.slot_id))])
+    .in("lesson_date", [...new Set(occurrences.map((o) => o.lesson_date))]);
+  if (error) throw error;
+  return ((data ?? []) as ScheduleLessonRow[]).filter((row) =>
+    wanted.has(`${row.slot_id}|${row.lesson_date}`)
+  );
+}

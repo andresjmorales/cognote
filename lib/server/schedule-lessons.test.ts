@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchOverlappingLessons } from "@/lib/server/schedule-lessons";
+import {
+  fetchOverlappingLessons,
+  fetchSlotOccurrences,
+} from "@/lib/server/schedule-lessons";
 
 const PAGE_SIZE = 1_000;
 const TEACHER_ID = "00000000-0000-0000-0000-000000000001";
@@ -296,5 +299,66 @@ describe("fetchOverlappingLessons", () => {
       fetchOverlappingLessons(client, TEACHER_ID, WEEK_END, WEEK_START)
     ).rejects.toThrow(/no progress/);
     expect(queries.filter((query) => query.select === CANDIDATE_SELECT)).toHaveLength(2);
+  });
+});
+
+describe("fetchSlotOccurrences", () => {
+  /** Minimal stub that applies eq/in filters to a fixed set of rows. */
+  function stubRows(rows: LessonRow[]) {
+    const queries: { eq: [string, unknown][]; in: [string, string[]][]; select: string }[] = [];
+    const client = {
+      from() {
+        const query = { eq: [] as [string, unknown][], in: [] as [string, string[]][], select: "" };
+        queries.push(query);
+        const builder = {
+          select(columns: string) {
+            query.select = columns;
+            return builder;
+          },
+          eq(column: string, value: unknown) {
+            query.eq.push([column, value]);
+            return builder;
+          },
+          in(column: string, values: string[]) {
+            query.in.push([column, values]);
+            return builder;
+          },
+          then(resolve: (result: QueryResult) => unknown) {
+            const data = rows.filter((row) =>
+              query.in.every(([column, values]) =>
+                values.includes(String(row[column as keyof LessonRow]))
+              )
+            );
+            return Promise.resolve({ data, error: null }).then(resolve);
+          },
+        };
+        return builder;
+      },
+    };
+    return { client: client as unknown as SupabaseClient, queries };
+  }
+
+  it("skips the query when nothing is asked for", async () => {
+    const { client, queries } = stubRows([]);
+    expect(await fetchSlotOccurrences(client, TEACHER_ID, [])).toEqual([]);
+    expect(queries).toHaveLength(0);
+  });
+
+  it("returns only the exact slot/date pairs asked for, with full details", async () => {
+    const mondayA = { ...lesson("a-mon", "2026-01-05T15:00:00.000Z"), slot_id: "slot-a" };
+    const tuesdayA = { ...lesson("a-tue", "2026-01-06T15:00:00.000Z"), slot_id: "slot-a" };
+    const tuesdayB = { ...lesson("b-tue", "2026-01-06T16:00:00.000Z"), slot_id: "slot-b" };
+    const { client, queries } = stubRows([mondayA, tuesdayA, tuesdayB]);
+
+    // slot-a on Tuesday is in both IN lists but was not asked for.
+    const rows = await fetchSlotOccurrences(client, TEACHER_ID, [
+      { slot_id: "slot-a", lesson_date: "2026-01-05" },
+      { slot_id: "slot-b", lesson_date: "2026-01-06" },
+    ]);
+
+    expect(rows.map((row) => row.id).sort()).toEqual(["a-mon", "b-tue"]);
+    expect(queries).toHaveLength(1);
+    expect(queries[0].select).toBe(DETAIL_SELECT);
+    expect(queries[0].eq).toContainEqual(["teacher_id", TEACHER_ID]);
   });
 });
