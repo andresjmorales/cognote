@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { Card } from "@/components/ui/card";
 import { ScoreViewer } from "@/components/music/ScoreViewer";
 import { AssignSheetMusicButton } from "@/components/music/AssignSheetMusicButton";
@@ -36,9 +36,7 @@ export default async function MusicItemPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
   if (!user) return null;
 
   const [{ data: item }, { data: students }] = await Promise.all([

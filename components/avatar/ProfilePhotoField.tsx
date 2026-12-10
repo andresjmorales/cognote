@@ -93,9 +93,9 @@ export function ProfilePhotoField({
     setMessage(null);
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      // The local session is enough here: the write below is checked by RLS /
+      // storage policies, and getUser() would add a round trip to Auth.
+      const user = (await supabase.auth.getSession()).data.session?.user;
       if (!user) throw new Error("Not signed in");
 
       const path = avatarStoragePath(user.id);
@@ -143,9 +143,9 @@ export function ProfilePhotoField({
     setMessage(null);
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      // The local session is enough here: the write below is checked by RLS /
+      // storage policies, and getUser() would add a round trip to Auth.
+      const user = (await supabase.auth.getSession()).data.session?.user;
       if (!user) throw new Error("Not signed in");
 
       const path = avatarStoragePath(user.id);

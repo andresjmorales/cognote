@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import {
   resolveStudentCancelNoticeAt,
   type StudentCancelNoticeChoice,
@@ -29,26 +29,32 @@ export async function PUT(
 ) {
   const { id } = await params;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
 
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { data: lesson } = await supabase
-    .from("lessons")
-    .select("id, starts_at")
-    .eq("id", id)
-    .eq("teacher_id", user.id)
-    .single();
+  const body = await req.json();
+
+  // Cancellations need the studio policy (notice window, family email); load
+  // it alongside the ownership check instead of after it.
+  const needsPolicy =
+    body.status === "student_cancel" ||
+    (body.status === "teacher_cancel" && body.notifyFamily !== false);
+  const [{ data: lesson }, loadedPolicy] = await Promise.all([
+    supabase
+      .from("lessons")
+      .select("id, starts_at")
+      .eq("id", id)
+      .eq("teacher_id", user.id)
+      .single(),
+    needsPolicy ? getPolicy(supabase, user.id) : null,
+  ]);
 
   if (!lesson) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
-
-  const body = await req.json();
 
   if (body.status === null) {
     const { error } = await supabase.from("attendance").delete().eq("lesson_id", id);
@@ -70,7 +76,7 @@ export async function PUT(
   }
 
   if (body.status === "student_cancel") {
-    const policy = await getPolicy(supabase, user.id);
+    const policy = loadedPolicy ?? (await getPolicy(supabase, user.id));
     const choice = (body.noticeChoice ?? "now") as StudentCancelNoticeChoice;
     if (!NOTICE_CHOICES.includes(choice)) {
       return NextResponse.json({ error: "Invalid noticeChoice" }, { status: 400 });
@@ -106,7 +112,7 @@ export async function PUT(
   let emailError: string | undefined;
 
   if (body.status === "teacher_cancel" && body.notifyFamily !== false) {
-    const policy = await getPolicy(supabase, user.id);
+    const policy = loadedPolicy ?? (await getPolicy(supabase, user.id));
     const result = await emailFamilyTeacherCancel({
       supabase,
       lessonId: id,

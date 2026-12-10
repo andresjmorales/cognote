@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { getPolicy } from "@/lib/server/scheduling";
 import { localizeSymbols, type MusicalSymbol } from "@/lib/symbols";
 import {
@@ -31,29 +31,29 @@ export default async function LessonPreviewPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
 
   if (!user) return null;
 
-  const { data: plan } = await supabase
-    .from("plans")
-    .select(
+  const [{ data: plan }, policy] = await Promise.all([
+    supabase
+      .from("plans")
+      .select(
+        `
+        name, clef, key_signature, include_sharps, include_flats,
+        questions_per_lesson, answer_choices, notes, plan_type,
+        symbols, show_hints, key_sig_scale_mode, key_signatures,
+        time_limit_seconds
       `
-      name, clef, key_signature, include_sharps, include_flats,
-      questions_per_lesson, answer_choices, notes, plan_type,
-      symbols, show_hints, key_sig_scale_mode, key_signatures,
-      time_limit_seconds
-    `
-    )
-    .eq("id", id)
-    .eq("teacher_id", user.id)
-    .single();
+      )
+      .eq("id", id)
+      .eq("teacher_id", user.id)
+      .single(),
+    getPolicy(supabase, user.id),
+  ]);
 
   if (!plan) notFound();
 
-  const policy = await getPolicy(supabase, user.id);
   const symbols = localizeSymbols(
     (plan.symbols ?? []) as MusicalSymbol[],
     policy.note_naming_system

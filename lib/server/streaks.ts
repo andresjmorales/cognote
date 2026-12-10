@@ -19,6 +19,10 @@ export type StudentStreakSummary = {
   completedQuizCount: number;
 };
 
+function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
+  return typeof (value as PromiseLike<T>)?.then === "function";
+}
+
 function settingsFromPolicy(policy: StudioPolicy): StreakSettings {
   return {
     enabled: policy.streaks_enabled,
@@ -31,27 +35,36 @@ function settingsFromPolicy(policy: StudioPolicy): StreakSettings {
 /**
  * Load streak/badge summary for a student when streaks are enabled.
  * Returns null when streaks are off so callers can skip UI.
+ *
+ * The policy may be passed while it is still loading: the practice query then
+ * runs alongside it instead of after it (and is discarded if streaks are off).
  */
 export async function loadStudentStreakSummary(
   supabase: SupabaseClient,
   studentId: string,
-  policy: StudioPolicy
+  policyOrPending: StudioPolicy | PromiseLike<StudioPolicy>
 ): Promise<StudentStreakSummary | null> {
-  if (!policy.streaks_enabled) return null;
+  if (!isPromiseLike(policyOrPending) && !policyOrPending.streaks_enabled) {
+    return null;
+  }
 
-  const settings = settingsFromPolicy(policy);
-  const timeZone = policy.timezone;
-
-  const { data: plans } = await supabase
-    .from("student_plans")
-    .select(
-      `
+  const [{ data: plans }, policy] = await Promise.all([
+    supabase
+      .from("student_plans")
+      .select(
+        `
       id,
       practice_sessions ( mode, completed_at ),
       flashcard_progress ( last_reviewed )
     `
-    )
-    .eq("student_id", studentId);
+      )
+      .eq("student_id", studentId),
+    policyOrPending,
+  ]);
+  if (!policy.streaks_enabled) return null;
+
+  const settings = settingsFromPolicy(policy);
+  const timeZone = policy.timezone;
 
   const sessions: { mode: string; completed_at: string | null }[] = [];
   const flashUpdates: { updated_at: string }[] = [];

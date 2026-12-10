@@ -28,17 +28,21 @@ export async function updateSession(request: NextRequest) {
     }
   );
 
+  // getClaims refreshes an expiring session (writing the new cookies above)
+  // and verifies the access token's signature. With asymmetric signing keys
+  // that happens locally against a cached JWKS, so this proxy, which runs in
+  // front of every page load, navigation, prefetch and API call, no longer
+  // spends an Auth round trip on each. See getSessionUser for what that
+  // trades away (noticing server-side revocation before the token expires).
   let hasUser = false;
   let authUnreachable = false;
   try {
-    const {
-      data: { user },
-    } = await withTimeout(
-      supabase.auth.getUser(),
+    const { data } = await withTimeout(
+      supabase.auth.getClaims(),
       AUTH_REQUEST_TIMEOUT_MS,
       "Auth service timed out"
     );
-    hasUser = Boolean(user);
+    hasUser = typeof data?.claims?.sub === "string" && data.claims.sub !== "";
   } catch {
     authUnreachable = true;
   }

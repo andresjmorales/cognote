@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient, getSessionUser } from "@/lib/supabase/server";
 import { SHEET_MUSIC_BUCKET } from "@/lib/sheet-music";
 import { scoreFileResponse } from "@/lib/server/score-file";
 
@@ -9,9 +9,7 @@ export async function GET(
 ) {
   const { id } = await params;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

@@ -179,9 +179,9 @@ export function PlanEditor({
 
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      // The local session is enough here: the write below is checked by RLS /
+      // storage policies, and getUser() would add a round trip to Auth.
+      const user = (await supabase.auth.getSession()).data.session?.user;
 
       if (!user) {
         setError("Not authenticated");

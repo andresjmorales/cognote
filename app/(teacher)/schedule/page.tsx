@@ -1,13 +1,13 @@
 import { createClient, getSessionUserId } from "@/lib/supabase/server";
+import { fetchOverlappingLessons } from "@/lib/server/schedule-lessons";
 import {
-  fetchOverlappingLessons,
-  fetchSlotOccurrences,
-} from "@/lib/server/schedule-lessons";
-import {
+  fetchOccurrenceKeys,
   fetchRescheduledFrom,
   getPolicy,
   insertOccurrences,
+  missingOccurrences,
   occurrenceRows,
+  possibleTodays,
 } from "@/lib/server/scheduling";
 import {
   addDays,
@@ -40,10 +40,30 @@ export default async function SchedulePage({
   if (!userId) return null;
 
   // Every Supabase round trip here sits between the prev/next click and the
-  // new week, and Vercel's functions are a network hop away from the
-  // database. Load everything that does not depend on the week together...
-  const [policy, slotsRes, moved, studentsRes, attendanceRes, redeemedRes] =
-    await Promise.all([
+  // new week. Load everything that does not need the teacher's timezone
+  // together, including which slot occurrences already exist across every
+  // range this render could materialize (the exact local dates are only known
+  // once the policy is in)...
+  const requestedWeek =
+    week && /^\d{4}-\d{2}-\d{2}$/.test(week) ? startOfWeek(week) : null;
+  const { earliest, latest } = possibleTodays();
+  const keysFrom = requestedWeek ?? startOfWeek(earliest);
+  const keysWeekEnd = addDays(requestedWeek ?? startOfWeek(latest), 6);
+  const mayShowToday = keysFrom <= latest && keysWeekEnd >= earliest;
+  const keysTo =
+    mayShowToday && addDays(latest, 56) > keysWeekEnd
+      ? addDays(latest, 56)
+      : keysWeekEnd;
+
+  const [
+    policy,
+    slotsRes,
+    moved,
+    existing,
+    studentsRes,
+    attendanceRes,
+    redeemedRes,
+  ] = await Promise.all([
       getPolicy(supabase, userId),
       // Also the slots to materialize from (inactive ones are skipped).
       supabase
@@ -53,6 +73,7 @@ export default async function SchedulePage({
         .order("day_of_week")
         .order("start_time"),
       fetchRescheduledFrom(supabase, userId),
+      fetchOccurrenceKeys(supabase, userId, keysFrom, keysTo),
       supabase
         .from("students")
         .select("id, name")
@@ -74,9 +95,7 @@ export default async function SchedulePage({
     ]);
 
   const today = toLocalDateString(new Date(), policy.timezone);
-  const weekStart = startOfWeek(
-    week && /^\d{4}-\d{2}-\d{2}$/.test(week) ? week : today
-  );
+  const weekStart = requestedWeek ?? startOfWeek(today);
   const weekEnd = addDays(weekStart, 6);
   const weekStartUtc = zonedTimeToUtc(weekStart, "00:00", policy.timezone).toISOString();
   const weekEndUtc = zonedTimeToUtc(addDays(weekStart, 7), "00:00", policy.timezone).toISOString();
@@ -88,26 +107,29 @@ export default async function SchedulePage({
   const showsToday = today >= weekStart && today <= weekEnd;
   const matTo = showsToday ? addDays(today, 56) : weekEnd;
 
-  const rows = occurrenceRows(
-    (slotsRes.data ?? []) as SlotRow[],
-    moved,
-    weekStart,
-    matTo,
-    policy.timezone
+  const missing = missingOccurrences(
+    occurrenceRows(
+      (slotsRes.data ?? []) as SlotRow[],
+      moved,
+      weekStart,
+      matTo,
+      policy.timezone
+    ),
+    existing
   );
-  const weekRows = rows.filter((row) => row.lesson_date <= weekEnd);
-  const horizonRows = rows.filter((row) => row.lesson_date > weekEnd);
-
-  // ...then the week's rows. Almost every visit finds the week already
-  // materialized, so read first and only when a slot occurrence is missing
-  // insert it and read those rows. (Upserting alongside the first read would
-  // race a concurrent render of the same week: the request that loses the
-  // insert finds nothing to add and keeps a read taken before the rows
-  // existed.) Rows past this week are never shown here, so they go in
-  // parallel.
-  const [weekLessons, , timedEventsRes, pointEventsRes] = await Promise.all([
+  // ...then the week. The usual visit finds nothing missing and writes
+  // nothing. Missing occurrences in this week go in before the reads; ones
+  // past it are never shown here, so they go in alongside.
+  await insertOccurrences(
+    supabase,
+    missing.filter((row) => row.lesson_date <= weekEnd)
+  );
+  const [lessons, , timedEventsRes, pointEventsRes] = await Promise.all([
     fetchOverlappingLessons(supabase, userId, weekEndUtc, weekStartUtc),
-    insertOccurrences(supabase, horizonRows),
+    insertOccurrences(
+      supabase,
+      missing.filter((row) => row.lesson_date > weekEnd)
+    ),
     supabase
       .from("events")
       .select("id, title, location, starts_at, ends_at")
@@ -124,20 +146,6 @@ export default async function SchedulePage({
       .is("ends_at", null)
       .order("starts_at"),
   ]);
-  const present = new Set(weekLessons.map((l) => `${l.slot_id}|${l.lesson_date}`));
-  const missing = weekRows.filter(
-    (row) => !present.has(`${row.slot_id}|${row.lesson_date}`)
-  );
-  let lessons = weekLessons;
-  if (missing.length > 0) {
-    await insertOccurrences(supabase, missing);
-    // Rows that already existed (a concurrent render inserted them first)
-    // are left alone by the upsert, and read here all the same.
-    const added = await fetchSlotOccurrences(supabase, userId, missing);
-    lessons = [...weekLessons, ...added].sort(
-      (a, b) => a.starts_at.localeCompare(b.starts_at) || a.id.localeCompare(b.id)
-    );
-  }
 
   const lessonCandidates: WeekLesson[] = lessons.map((l) => {
     const att = oneToOne(l.attendance as { id: string; status: AttendanceStatus; notice_at: string | null }[] | null);

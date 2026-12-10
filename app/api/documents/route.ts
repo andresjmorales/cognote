@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient, getSessionUser } from "@/lib/supabase/server";
 import {
   STUDIO_DOCUMENTS_BUCKET,
   STUDIO_DOCUMENT_MAX_COUNT,
@@ -24,9 +24,7 @@ export async function POST(req: NextRequest) {
 
 async function handleUpload(req: NextRequest) {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

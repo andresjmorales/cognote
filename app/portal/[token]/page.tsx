@@ -1,7 +1,15 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { createServiceClient } from "@/lib/supabase/server";
-import { materializeLessons, getPolicy } from "@/lib/server/scheduling";
+import {
+  fetchOccurrenceKeys,
+  fetchRescheduledFrom,
+  getPolicy,
+  insertOccurrences,
+  missingOccurrences,
+  occurrenceRows,
+  possibleTodays,
+} from "@/lib/server/scheduling";
 import {
   addDays,
   toLocalDateString,
@@ -10,6 +18,7 @@ import {
   formatShortDate,
   ATTENDANCE_LABELS,
   oneToOne,
+  type SlotRow,
 } from "@/lib/schedule";
 import type { AttendanceStatus, RsvpStatus } from "@/lib/supabase/types";
 import { Card } from "@/components/ui/card";
@@ -127,15 +136,106 @@ export default async function PortalPage({
   const students = (guardian.students ?? []) as { id: string; name: string }[];
   const studentIds = students.map((s) => s.id);
 
-  const [policy, { data: sharedDocumentRows }] = await Promise.all([
-    getPolicy(supabase, guardian.teacher_id),
+  // Everything below is keyed by the guardian, so it loads in one round
+  // (plus whatever needs the policy, which starts as soon as it arrives).
+  // Lessons are read across every date "today" could be before the studio's
+  // timezone is known, and narrowed in memory.
+  const teacherId = guardian.teacher_id as string;
+  const { earliest, latest } = possibleTodays();
+  const policyPending = getPolicy(supabase, teacherId);
+  const lessonsFor = (from: string, to: string) =>
     supabase
-      .from("studio_documents")
-      .select("id, title, description, original_filename")
-      .eq("teacher_id", guardian.teacher_id)
-      .eq("shared_with_families", true)
-      .order("created_at", { ascending: false }),
-  ]);
+      .from("lessons")
+      .select(
+        "id, student_id, lesson_date, starts_at, duration_minutes, makeup_for, attendance!lesson_id ( status )"
+      )
+      .in("student_id", studentIds)
+      .gte("lesson_date", from)
+      .lte("lesson_date", to)
+      .order("starts_at");
+  const [policy, { data: sharedDocumentRows }, invoicesRes, family] =
+    await Promise.all([
+      policyPending,
+      supabase
+        .from("studio_documents")
+        .select("id, title, description, original_filename")
+        .eq("teacher_id", teacherId)
+        .eq("shared_with_families", true)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("invoices")
+        .select(
+          "id, period_start, period_end, status, subtotal_cents, currency, stripe_checkout_url, payments ( amount_cents )"
+        )
+        .eq("guardian_id", guardian.id)
+        .in("status", ["sent", "paid"])
+        .order("period_end", { ascending: false })
+        .limit(12),
+      studentIds.length === 0
+        ? null
+        : Promise.all([
+            supabase
+              .from("lesson_slots")
+              .select("*")
+              .eq("teacher_id", teacherId)
+              .eq("active", true),
+            fetchRescheduledFrom(supabase, teacherId),
+            fetchOccurrenceKeys(supabase, teacherId, earliest, addDays(latest, 28)),
+            lessonsFor(earliest, addDays(latest, 28)),
+            supabase
+              .from("student_plans")
+              .select("id, token, student_id, unassigned_at, plans ( name )")
+              .in("student_id", studentIds)
+              .order("assigned_at", { ascending: false }),
+            supabase
+              .from("lesson_notes")
+              .select("id, body, lessons!inner ( lesson_date, student_id )")
+              .eq("shared_with_parent", true)
+              .in("lessons.student_id", studentIds)
+              .order("updated_at", { ascending: false })
+              .limit(6),
+            supabase
+              .from("sheet_music_assignments")
+              .select(
+                `
+                id, student_id, assignment_note, due_date, unassigned_at,
+                music_library_items ( title, composer, format )
+              `
+              )
+              .in("student_id", studentIds)
+              .is("unassigned_at", null)
+              .order("assigned_at", { ascending: false }),
+            supabase
+              .from("events")
+              .select(
+                `
+                id, title, description, location, starts_at, ends_at,
+                event_students!inner (
+                  student_id, repertoire, sort_order,
+                  students ( id, name )
+                ),
+                event_rsvps (
+                  id, status, party_size, note, guardian_id
+                )
+              `
+              )
+              .eq("teacher_id", teacherId)
+              .gte("starts_at", new Date().toISOString())
+              .in("event_students.student_id", studentIds)
+              .order("starts_at"),
+            loadCreditBalances(supabase, teacherId, policyPending, studentIds),
+            Promise.all(
+              students.map(async (student) => ({
+                studentId: student.id,
+                summary: await loadStudentStreakSummary(
+                  supabase,
+                  student.id,
+                  policyPending
+                ),
+              }))
+            ),
+          ]),
+    ]);
   const sharedDocuments = (sharedDocumentRows ?? []).map((d) => ({
     id: d.id as string,
     title: d.title as string,
@@ -196,15 +296,6 @@ export default async function PortalPage({
   const streakByStudent = new Map<string, number>();
   let creditPackages: CreditPackageWithBalance[] = [];
 
-  const invoicesRes = await supabase
-    .from("invoices")
-    .select(
-      "id, period_start, period_end, status, subtotal_cents, currency, stripe_checkout_url, payments ( amount_cents )"
-    )
-    .eq("guardian_id", guardian.id)
-    .in("status", ["sent", "paid"])
-    .order("period_end", { ascending: false })
-    .limit(12);
   invoices = (invoicesRes.data ?? []) as typeof invoices;
   // Rendered once below the invoice list, only while something is owed
   // without an online pay link.
@@ -215,62 +306,42 @@ export default async function PortalPage({
       ? policy.payment_qr_code
       : null;
 
-  if (studentIds.length > 0) {
-    await materializeLessons(supabase, guardian.teacher_id, today, addDays(today, 28));
-
-    const [lessonsRes, linksRes, notesRes, musicRes, eventsRes] = await Promise.all([
-      supabase
-        .from("lessons")
-        .select(
-          "id, student_id, lesson_date, starts_at, duration_minutes, makeup_for, attendance!lesson_id ( status )"
-        )
-        .in("student_id", studentIds)
-        .gte("lesson_date", today)
-        .lte("lesson_date", addDays(today, 28))
-        .order("starts_at"),
-      supabase
-        .from("student_plans")
-        .select("id, token, student_id, unassigned_at, plans ( name )")
-        .in("student_id", studentIds)
-        .order("assigned_at", { ascending: false }),
-      supabase
-        .from("lesson_notes")
-        .select("id, body, lessons!inner ( lesson_date, student_id )")
-        .eq("shared_with_parent", true)
-        .in("lessons.student_id", studentIds)
-        .order("updated_at", { ascending: false })
-        .limit(6),
-      supabase
-        .from("sheet_music_assignments")
-        .select(
-          `
-          id, student_id, assignment_note, due_date, unassigned_at,
-          music_library_items ( title, composer, format )
-        `
-        )
-        .in("student_id", studentIds)
-        .is("unassigned_at", null)
-        .order("assigned_at", { ascending: false }),
-      supabase
-        .from("events")
-        .select(
-          `
-          id, title, description, location, starts_at, ends_at,
-          event_students!inner (
-            student_id, repertoire, sort_order,
-            students ( id, name )
-          ),
-          event_rsvps (
-            id, status, party_size, note, guardian_id
-          )
-        `
-        )
-        .eq("teacher_id", guardian.teacher_id)
-        .gte("starts_at", new Date().toISOString())
-        .in("event_students.student_id", studentIds)
-        .order("starts_at"),
-    ]);
-    lessons = (lessonsRes.data ?? []) as unknown as PortalLesson[];
+  if (family) {
+    const [
+      { data: slots },
+      moved,
+      existing,
+      wideLessonsRes,
+      linksRes,
+      notesRes,
+      musicRes,
+      eventsRes,
+      creditBalances,
+      streaks,
+    ] = family;
+    const lessonsTo = addDays(today, 28);
+    const missing = missingOccurrences(
+      occurrenceRows(
+        (slots ?? []) as SlotRow[],
+        moved,
+        today,
+        lessonsTo,
+        policy.timezone
+      ),
+      existing
+    );
+    // Rare: an occurrence had no lesson row yet. Insert it, then read the
+    // exact range (a different query from the wide read above, which this
+    // render would otherwise answer from its memoized first response).
+    let lessonRows = wideLessonsRes.data ?? [];
+    if (missing.length > 0) {
+      await insertOccurrences(supabase, missing);
+      lessonRows = (await lessonsFor(today, lessonsTo)).data ?? [];
+    }
+    lessonRows = lessonRows.filter(
+      (lesson) => lesson.lesson_date >= today && lesson.lesson_date <= lessonsTo
+    );
+    lessons = lessonRows as unknown as PortalLesson[];
     practiceLinks = (linksRes.data ?? []).filter(isActiveStudentPlan) as unknown as typeof practiceLinks;
     sharedNotes = (notesRes.data ?? []) as unknown as typeof sharedNotes;
     sheetMusic = (musicRes.data ?? []) as unknown as typeof sheetMusic;
@@ -336,29 +407,14 @@ export default async function PortalPage({
       .filter((e) => e.performers.length > 0);
 
     // Only packages the family can still use; used-up and expired ones drop off.
-    creditPackages = (
-      await loadCreditBalances(
-        supabase,
-        guardian.teacher_id,
-        policy,
-        studentIds,
-        today
-      )
-    ).filter((pkg) => pkg.balance.state === "active");
+    creditPackages = creditBalances.filter(
+      (pkg) => pkg.balance.state === "active"
+    );
 
-    if (policy.streaks_enabled) {
-      await Promise.all(
-        students.map(async (student) => {
-          const summary = await loadStudentStreakSummary(
-            supabase,
-            student.id,
-            policy
-          );
-          if (summary && summary.currentStreak > 0) {
-            streakByStudent.set(student.id, summary.currentStreak);
-          }
-        })
-      );
+    for (const { studentId, summary } of streaks) {
+      if (summary && summary.currentStreak > 0) {
+        streakByStudent.set(studentId, summary.currentStreak);
+      }
     }
   }
 

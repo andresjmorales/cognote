@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { Card } from "@/components/ui/card";
 import { FamilyDetailActions } from "@/components/teacher/FamilyDetailActions";
 import type { FamilyGuardian } from "@/components/teacher/FamilyForm";
@@ -46,32 +46,9 @@ export default async function FamilyDetailPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
 
   if (!user) return null;
-
-  const [{ data: guardian }, { data: allStudents }] = await Promise.all([
-    supabase
-      .from("guardians")
-      .select(
-        "id, name, family_name, email, phone, secondary_name, secondary_email, secondary_phone, email_recipients, portal_token, created_at"
-      )
-      .eq("id", id)
-      .eq("teacher_id", user.id)
-      .single(),
-    supabase
-      .from("students")
-      .select("id, name, guardian_id")
-      .eq("teacher_id", user.id)
-      .order("name"),
-  ]);
-
-  if (!guardian) notFound();
-
-  const students = allStudents ?? [];
-  const members = students.filter((s) => s.guardian_id === guardian.id);
 
   interface MemberSlot {
     student_id: string;
@@ -81,19 +58,40 @@ export default async function FamilyDetailPage({
     active: boolean;
   }
 
-  let slots: MemberSlot[] = [];
-  if (members.length > 0) {
-    const { data } = await supabase
-      .from("lesson_slots")
-      .select("student_id, day_of_week, start_time, duration_minutes, active")
-      .in(
-        "student_id",
-        members.map((m) => m.id)
-      )
-      .order("day_of_week")
-      .order("start_time");
-    slots = (data ?? []) as MemberSlot[];
-  }
+  const [{ data: guardian }, { data: allStudents }, { data: slotRows }] =
+    await Promise.all([
+      supabase
+        .from("guardians")
+        .select(
+          "id, name, family_name, email, phone, secondary_name, secondary_email, secondary_phone, email_recipients, portal_token, created_at"
+        )
+        .eq("id", id)
+        .eq("teacher_id", user.id)
+        .single(),
+      supabase
+        .from("students")
+        .select("id, name, guardian_id")
+        .eq("teacher_id", user.id)
+        .order("name"),
+      // The family's slots, filtered through the student join rather than by a
+      // list of member ids from the query above.
+      supabase
+        .from("lesson_slots")
+        .select(
+          "student_id, day_of_week, start_time, duration_minutes, active, students!inner ()"
+        )
+        .eq("teacher_id", user.id)
+        .eq("students.guardian_id", id)
+        .order("day_of_week")
+        .order("start_time"),
+    ]);
+
+  if (!guardian) notFound();
+
+  const students = allStudents ?? [];
+  const members = students.filter((s) => s.guardian_id === guardian.id);
+
+  const slots = (slotRows ?? []) as MemberSlot[];
 
   const slotsByStudent = new Map<string, MemberSlot[]>();
   for (const slot of slots) {

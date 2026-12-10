@@ -5,7 +5,10 @@ import {
   rejectIfTokenLookupsBlocked,
   recordTokenLookupFailure,
 } from "@/lib/server/token-guard";
-import { withStudioNoteNames } from "@/lib/server/practice-plan";
+import {
+  PLAN_NOTE_NAMING_EMBED,
+  withStudioNoteNames,
+} from "@/lib/server/practice-plan";
 
 export async function GET(
   req: NextRequest,
@@ -34,7 +37,7 @@ export async function GET(
           teacher_id, name, clef, key_signature, include_sharps, include_flats,
           measures_shown, questions_per_lesson, answer_choices, notes,
           plan_type, symbols, show_hints, key_sig_scale_mode, key_signatures,
-          time_limit_seconds
+          time_limit_seconds, ${PLAN_NOTE_NAMING_EMBED}
         )
       `
       )
@@ -68,7 +71,7 @@ export async function GET(
             teacher_id, name, clef, key_signature, include_sharps, include_flats,
             measures_shown, questions_per_lesson, answer_choices, notes,
             plan_type, symbols, show_hints, key_sig_scale_mode, key_signatures,
-            time_limit_seconds
+            time_limit_seconds, ${PLAN_NOTE_NAMING_EMBED}
           )
         `
         )

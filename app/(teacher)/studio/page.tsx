@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { getPolicy } from "@/lib/server/scheduling";
 import { StudioSettingsForm } from "@/components/teacher/settings/StudioSettingsForm";
 import { PolicySettings } from "@/components/teacher/schedule/PolicySettings";
@@ -10,9 +10,7 @@ export const metadata = { title: "Studio" };
 
 export default async function StudioPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
 
   if (!user) return null;
 

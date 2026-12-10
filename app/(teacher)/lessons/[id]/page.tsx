@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { Card } from "@/components/ui/card";
 import { AssignPlanButton } from "@/components/teacher/AssignPlanButton";
 import { DeletePlanButton } from "@/components/teacher/DeletePlanButton";
@@ -35,27 +35,31 @@ export default async function PlanDetailPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
 
   if (!user) return null;
 
-  const policy = await getPolicy(supabase, user.id);
-
-  const { data: plan } = await supabase
-    .from("plans")
-    .select("*")
-    .eq("id", id)
-    .eq("teacher_id", user.id)
-    .single();
+  const [policy, { data: plan }, { data: studentPlans }, { data: students }] =
+    await Promise.all([
+      getPolicy(supabase, user.id),
+      supabase
+        .from("plans")
+        .select("*")
+        .eq("id", id)
+        .eq("teacher_id", user.id)
+        .single(),
+      supabase
+        .from("student_plans")
+        .select("id, token, assigned_at, unassigned_at, students ( id, name ), practice_sessions ( id )")
+        .eq("plan_id", id),
+      supabase
+        .from("students")
+        .select("id, name")
+        .eq("teacher_id", user.id)
+        .order("name"),
+    ]);
 
   if (!plan) notFound();
-
-  const { data: studentPlans } = await supabase
-    .from("student_plans")
-    .select("id, token, assigned_at, unassigned_at, students ( id, name ), practice_sessions ( id )")
-    .eq("plan_id", id);
 
   const activeStudentPlans = (studentPlans ?? []).filter(isActiveStudentPlan);
   const pastStudentPlans = (studentPlans ?? []).filter(
@@ -73,12 +77,6 @@ export default async function PlanDetailPage({
       )
       .filter((studentId): studentId is string => Boolean(studentId))
   );
-
-  const { data: students } = await supabase
-    .from("students")
-    .select("id, name")
-    .eq("teacher_id", user.id)
-    .order("name");
 
   const notes = (plan.notes as string[]) ?? [];
   const symbols = (plan.symbols as MusicalSymbol[]) ?? [];

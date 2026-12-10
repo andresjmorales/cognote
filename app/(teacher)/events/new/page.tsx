@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { NewEventForm } from "@/components/teacher/events/NewEventForm";
 
 export const metadata = { title: "New Event" };
@@ -22,9 +22,7 @@ export default async function NewEventPage({
 }) {
   const params = await searchParams;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
   if (!user) return null;
 
   const { data: students } = await supabase

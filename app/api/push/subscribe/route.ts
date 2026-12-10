@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { parseBody } from "@/lib/server/api-schemas";
 import { isAllowedPushEndpoint, isPushSubscribeConflict } from "@/lib/push";
 
@@ -18,9 +18,7 @@ const subscribeSchema = z.object({
 /** Register this device. Idempotent: re-subscribing refreshes the keys in place. */
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -81,9 +79,7 @@ export async function POST(req: NextRequest) {
 /** Remove this device. Body: { endpoint }. Other devices are untouched. */
 export async function DELETE(req: NextRequest) {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

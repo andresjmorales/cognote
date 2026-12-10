@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { FamiliesManager } from "@/components/teacher/FamiliesManager";
 import { getPolicy } from "@/lib/server/scheduling";
 import { intakeInviteState } from "@/lib/intake";
@@ -8,9 +8,7 @@ export const metadata = { title: "Families" };
 
 export default async function FamiliesPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
 
   if (!user) return null;
 

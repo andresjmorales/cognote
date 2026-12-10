@@ -1,4 +1,8 @@
-import { createClient } from "@/lib/supabase/server";
+import {
+  createClient,
+  getSessionUser,
+  getUserFromAuthServer,
+} from "@/lib/supabase/server";
 import { AccountSettings } from "@/components/teacher/AccountSettings";
 import { HostingSettingsForm } from "@/components/teacher/settings/HostingSettingsForm";
 import { HostedLimitBanner } from "@/components/teacher/HostedLimitBanner";
@@ -34,23 +38,51 @@ export default async function AccountPage({
   searchParams: Promise<{ hosted?: string }>;
 }) {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const sessionUser = await getSessionUser(supabase);
+  if (!sessionUser) return null;
+  const hosted = getDeploymentMode() === "hosted";
 
-  if (!user) return null;
+  // The account page keeps a full server-side session check (getUser), but
+  // runs it alongside its queries, which are keyed by the verified token.
+  const [
+    user,
+    params,
+    { data: teacher },
+    policy,
+    hostedUsage,
+  ] = await Promise.all([
+    getUserFromAuthServer(supabase),
+    searchParams,
+    supabase
+      .from("teachers")
+      .select(
+        "display_name, avatar_url, email, created_at, stripe_customer_id, stripe_cancel_at, calendar_token"
+      )
+      .eq("id", sessionUser.id)
+      .single(),
+    getPolicy(supabase, sessionUser.id),
+    hosted
+      ? Promise.all([
+          loadTeacherEntitlements(supabase, sessionUser.id).then(
+            async (stored) => {
+              const entitlement = resolveEffectivePlan(stored);
+              await persistDemotionIfNeeded(
+                supabase,
+                sessionUser.id,
+                stored,
+                entitlement.demotedFrom
+              );
+              return { stored, entitlement };
+            }
+          ),
+          countActiveStudents(supabase, sessionUser.id),
+          countPlans(supabase, sessionUser.id),
+          countSheetItems(supabase, sessionUser.id),
+        ])
+      : null,
+  ]);
 
-  const params = await searchParams;
-
-  const { data: teacher } = await supabase
-    .from("teachers")
-    .select(
-      "display_name, avatar_url, email, created_at, stripe_customer_id, stripe_cancel_at, calendar_token"
-    )
-    .eq("id", user.id)
-    .single();
-
-  const policy = await getPolicy(supabase, user.id);
+  if (!user || user.id !== sessionUser.id) return null;
   const clientPolicy = {
     ...policy,
     stripe_secret_key: null,
@@ -62,20 +94,8 @@ export default async function AccountPage({
   let hostingSection: React.ReactNode = null;
   let limitBanner: React.ReactNode = null;
 
-  if (getDeploymentMode() === "hosted") {
-    const stored = await loadTeacherEntitlements(supabase, user.id);
-    const entitlement = resolveEffectivePlan(stored);
-    await persistDemotionIfNeeded(
-      supabase,
-      user.id,
-      stored,
-      entitlement.demotedFrom
-    );
-    const [students, plans, sheetMusic] = await Promise.all([
-      countActiveStudents(supabase, user.id),
-      countPlans(supabase, user.id),
-      countSheetItems(supabase, user.id),
-    ]);
+  if (hostedUsage) {
+    const [{ stored, entitlement }, students, plans, sheetMusic] = hostedUsage;
 
     // Only warn when a free-tier cap is actually hit (not merely "on free").
     if (entitlement.softLimitsApply) {

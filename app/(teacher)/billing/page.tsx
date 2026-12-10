@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { getPolicy } from "@/lib/server/scheduling";
 import { toLocalDateString } from "@/lib/schedule";
 import {
@@ -18,23 +18,22 @@ export const metadata = { title: "Billing" };
 
 export default async function BillingPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
 
   if (!user) return null;
 
-  const policy = await getPolicy(supabase, user.id);
+  const [policy, { data: invoices }] = await Promise.all([
+    getPolicy(supabase, user.id),
+    supabase
+      .from("invoices")
+      .select(
+        "id, period_start, period_end, status, sent_at, subtotal_cents, currency, created_at, guardians ( name, family_name ), payments ( amount_cents )"
+      )
+      .eq("teacher_id", user.id)
+      .order("created_at", { ascending: false }),
+  ]);
   const today = toLocalDateString(new Date(), policy.timezone);
   const period = defaultInvoicePeriod(today, policy.invoice_cadence);
-
-  const { data: invoices } = await supabase
-    .from("invoices")
-    .select(
-      "id, period_start, period_end, status, sent_at, subtotal_cents, currency, created_at, guardians ( name, family_name ), payments ( amount_cents )"
-    )
-    .eq("teacher_id", user.id)
-    .order("created_at", { ascending: false });
 
   const rows = (invoices ?? []).map((inv) => {
     const family = oneToOne(
