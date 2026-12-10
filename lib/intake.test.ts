@@ -5,6 +5,8 @@ import {
   intakeInviteState,
   intakePath,
   intakeShareText,
+  intakeActiveStudentCount,
+  intakeNotificationBody,
 } from "@/lib/intake";
 import { intakeSubmitSchema } from "@/lib/server/api-schemas";
 
@@ -78,5 +80,37 @@ describe("intakeSubmitSchema", () => {
     expect(
       intakeSubmitSchema.safeParse({ ...base, secondaryEmail: "x@" }).success
     ).toBe(false);
+  });
+});
+
+describe("intakeActiveStudentCount", () => {
+  it("adds everyone when the studio has no cap", () => {
+    expect(intakeActiveStudentCount(3, null, 40)).toBe(3);
+  });
+  it("adds everyone when they fit", () => {
+    expect(intakeActiveStudentCount(2, 5, 3)).toBe(2);
+  });
+  it("fills the free slots and archives the rest", () => {
+    expect(intakeActiveStudentCount(2, 5, 4)).toBe(1);
+  });
+  it("archives everyone at or over the cap", () => {
+    expect(intakeActiveStudentCount(2, 5, 5)).toBe(0);
+    expect(intakeActiveStudentCount(1, 5, 7)).toBe(0);
+  });
+});
+
+describe("intakeNotificationBody", () => {
+  it("lists students when none were archived", () => {
+    expect(intakeNotificationBody(["Penny", "Pete"], [], 5)).toBe("Students: Penny, Pete");
+  });
+  it("explains a partial archive", () => {
+    expect(intakeNotificationBody(["Penny"], ["Pete"], 5)).toBe(
+      "Students: Penny. Pete was added as archived because you're at your 5-student limit. Archive another student or upgrade to make them active."
+    );
+  });
+  it("explains when every student was archived", () => {
+    expect(intakeNotificationBody([], ["Penny", "Pete"], 5)).toMatch(
+      /^Penny, Pete were added as archived because you're at your 5-student limit/
+    );
   });
 });

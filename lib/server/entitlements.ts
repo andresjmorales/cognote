@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   evaluateLimit,
+  getDeploymentMode,
   HOSTED_LIMIT_ERROR_CODE,
   resolveEffectivePlan,
   type LimitCheckResult,
@@ -150,4 +151,20 @@ export function limitReachedResponse(check: LimitCheckResult) {
     plan: check.entitlement.plan,
     upgradePath: "/hosting",
   };
+}
+
+/**
+ * The teacher's active-student cap, or null when there is none (self-hosted
+ * or a paid hosted plan). For pages that warn before the cap bites.
+ */
+export async function loadStudentCapStatus(
+  supabase: SupabaseClient,
+  teacherId: string
+): Promise<{ limit: number; active: number } | null> {
+  if (getDeploymentMode() !== "hosted") return null;
+  const stored = await loadTeacherEntitlements(supabase, teacherId);
+  const entitlement = resolveEffectivePlan(stored);
+  if (!entitlement.softLimitsApply) return null;
+  const active = await countActiveStudents(supabase, teacherId);
+  return { limit: entitlement.limits.maxStudents, active };
 }

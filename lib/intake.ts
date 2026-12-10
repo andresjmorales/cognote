@@ -39,3 +39,36 @@ export function intakeShareText(studioName: string | null | undefined): string {
     ? `Welcome to ${studio}! Please fill out this short form to get set up:`
     : "Welcome! Please fill out this short form to get set up for lessons:";
 }
+
+/**
+ * How many of an intake form's students can be added as active.
+ *
+ * A family is never turned away by the hosted free student cap: students fill
+ * the studio's free slots in the order the parent listed them, and the rest
+ * are added archived (archived students don't count toward the cap). The
+ * teacher is told, and can make room or upgrade.
+ *
+ * `limit` is null when the studio has no student cap (self-hosted or a paid
+ * plan); `activeCount` is the studio's current number of active students.
+ */
+export function intakeActiveStudentCount(
+  requested: number,
+  limit: number | null,
+  activeCount: number
+): number {
+  if (limit == null) return requested;
+  return Math.max(0, Math.min(requested, limit - activeCount));
+}
+
+/** Teacher notification body for a completed intake form. */
+export function intakeNotificationBody(
+  activeNames: string[],
+  archivedNames: string[],
+  limit: number | null
+): string {
+  if (archivedNames.length === 0) return `Students: ${activeNames.join(", ")}`;
+  const archived = archivedNames.join(", ");
+  const verb = archivedNames.length === 1 ? "was" : "were";
+  const lead = activeNames.length ? `Students: ${activeNames.join(", ")}. ` : "";
+  return `${lead}${archived} ${verb} added as archived because you're at your ${limit}-student limit. Archive another student or upgrade to make them active.`;
+}

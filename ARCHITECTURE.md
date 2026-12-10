@@ -149,7 +149,7 @@ Migrations live in `supabase/migrations/`.
 | PUT | `/api/practice/[token]/session/[id]/complete` | Complete session |
 | GET/PUT | `/api/practice/[token]/flashcards` | Flashcard state |
 | GET | `/api/portal/[token]/calendar` | Family .ics feed |
-| POST | `/api/join/[token]` | Family intake form submit → family + students, welcome email, portal token |
+| POST | `/api/join/[token]` | Family intake form submit → family + students (beyond the hosted free cap, added archived), welcome email, portal token |
 | GET | `/api/feeds/[token]/calendar` | Teacher .ics feed (lessons + studio events) |
 
 ### Cron (Bearer `CRON_SECRET`)

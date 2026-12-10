@@ -23,12 +23,14 @@ export function FamiliesManager({
   intakeInvites,
   studioName,
   timezone,
+  studentCap,
 }: {
   guardians: FamilyGuardian[];
   students: FamilyStudent[];
   intakeInvites: IntakeInvite[];
   studioName: string | null;
   timezone: string;
+  studentCap: { limit: number; active: number } | null;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState<string | "new" | null>(null);
@@ -83,6 +85,7 @@ export function FamiliesManager({
         invites={intakeInvites}
         studioName={studioName}
         timezone={timezone}
+        studentCap={studentCap}
         open={intakeOpen}
         onClose={() => setIntakeOpen(false)}
       />

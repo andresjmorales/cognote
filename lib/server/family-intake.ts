@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmail } from "@/lib/email";
+import { intakeActiveStudentCount, intakeNotificationBody } from "@/lib/intake";
 import { familyEmailBcc } from "@/lib/guardians";
 import type { StudioPolicy } from "@/lib/schedule";
 import type { IntakeSubmission } from "@/lib/server/api-schemas";
@@ -80,16 +81,16 @@ export async function completeFamilyIntake(args: {
     "students",
     submission.students.length
   );
-  if (!limitCheck.allowed) {
-    await release();
-    return {
-      ok: false,
-      status: 403,
-      code: limitCheck.code,
-      error:
-        "Your teacher's studio can't take new students online right now. Please contact them directly.",
-    };
-  }
+  // Never turn a family away over the hosted free cap: students beyond the
+  // free slots are added archived and the teacher is told (see below).
+  const activeSlots = limitCheck.allowed
+    ? submission.students.length
+    : intakeActiveStudentCount(
+        submission.students.length,
+        limitCheck.limit,
+        limitCheck.currentCount
+      );
+  const archivedAt = new Date().toISOString();
 
   const hasSecondary = Boolean(
     submission.secondaryName || submission.secondaryEmail || submission.secondaryPhone
@@ -113,12 +114,13 @@ export async function completeFamilyIntake(args: {
   }
 
   const { error: sErr } = await supabase.from("students").insert(
-    submission.students.map((s) => ({
+    submission.students.map((s, i) => ({
       teacher_id: teacherId,
       guardian_id: guardian.id,
       name: s.name,
       birthdate: s.birthdate || null,
       teacher_notes: s.notes ? `From the intake form:\n${s.notes}` : "",
+      archived_at: i < activeSlots ? null : archivedAt,
     }))
   );
 
@@ -141,7 +143,11 @@ export async function completeFamilyIntake(args: {
     teacherId,
     type: "family_intake",
     title: `${submission.name} filled out the intake form`,
-    body: `Students: ${studentNames}`,
+    body: intakeNotificationBody(
+      submission.students.slice(0, activeSlots).map((s) => s.name),
+      submission.students.slice(activeSlots).map((s) => s.name),
+      limitCheck.limit
+    ),
     href: `/families/${guardian.id}`,
     origin: args.origin,
     policy,

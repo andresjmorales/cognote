@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { FamiliesManager } from "@/components/teacher/FamiliesManager";
 import { getPolicy } from "@/lib/server/scheduling";
 import { intakeInviteState } from "@/lib/intake";
+import { loadStudentCapStatus } from "@/lib/server/entitlements";
 
 export const metadata = { title: "Families" };
 
@@ -13,7 +14,13 @@ export default async function FamiliesPage() {
 
   if (!user) return null;
 
-  const [{ data: guardians }, { data: students }, { data: invites }, policy] =
+  const [
+    { data: guardians },
+    { data: students },
+    { data: invites },
+    policy,
+    studentCap,
+  ] =
     await Promise.all([
       supabase
         .from("guardians")
@@ -34,6 +41,7 @@ export default async function FamiliesPage() {
         .is("completed_at", null)
         .order("created_at", { ascending: false }),
       getPolicy(supabase, user.id),
+      loadStudentCapStatus(supabase, user.id),
     ]);
 
   return (
@@ -56,6 +64,7 @@ export default async function FamiliesPage() {
         }))}
         studioName={policy.studio_name || null}
         timezone={policy.timezone}
+        studentCap={studentCap}
       />
     </div>
   );
