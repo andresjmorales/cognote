@@ -23,8 +23,14 @@ import { secureCompare } from "@/lib/server/secure-compare";
  * stuck on a free/missing entitlement.
  */
 export async function POST(req: NextRequest) {
-  const { email, password, displayName, accessCode, timezone } =
-    await req.json();
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+  const { email, password, accessCode, timezone } = body as Record<string, unknown>;
+  const rawName = (body as Record<string, unknown>).displayName;
+  const displayName =
+    typeof rawName === "string" ? rawName.trim().slice(0, 100) : undefined;
 
   if (typeof email !== "string" || typeof password !== "string") {
     return NextResponse.json(
@@ -82,7 +88,8 @@ export async function POST(req: NextRequest) {
   }
 
   const supabase = await createClient();
-  const timezoneValue = typeof timezone === "string" ? timezone : undefined;
+  const timezoneValue =
+    typeof timezone === "string" ? timezone.slice(0, 64) : undefined;
   const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
     email,
     password,
