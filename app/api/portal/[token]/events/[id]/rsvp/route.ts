@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
+import {
+  recordTokenLookupFailure,
+  rejectIfTokenLookupsBlocked,
+} from "@/lib/server/token-guard";
 import { getPolicy } from "@/lib/server/scheduling";
 import { createTeacherNotification } from "@/lib/server/notifications";
 import { familyDisplayName } from "@/lib/guardians";
@@ -15,6 +19,9 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ token: string; id: string }> }
 ) {
+  const blocked = rejectIfTokenLookupsBlocked(req);
+  if (blocked) return blocked;
+
   const { token, id: eventId } = await params;
   const supabase = createServiceClient();
 
@@ -25,6 +32,7 @@ export async function POST(
     .single();
 
   if (!guardian) {
+    recordTokenLookupFailure(req);
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 

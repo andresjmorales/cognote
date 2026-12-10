@@ -21,9 +21,25 @@ export const WAITLIST_WINDOW_MS = 60 * 60 * 1000;
 type Bucket = {
   count: number;
   windowStartMs: number;
+  windowMs: number;
 };
 
 const buckets = new Map<string, Bucket>();
+
+/**
+ * Keys are per client IP, so a long-lived instance would otherwise keep one
+ * bucket per address it ever saw. Past this size, expired buckets are swept.
+ */
+const SWEEP_THRESHOLD = 10_000;
+
+function setBucket(key: string, bucket: Bucket): void {
+  if (buckets.size >= SWEEP_THRESHOLD && !buckets.has(key)) {
+    for (const [k, b] of buckets) {
+      if (bucket.windowStartMs - b.windowStartMs >= b.windowMs) buckets.delete(k);
+    }
+  }
+  buckets.set(key, bucket);
+}
 
 export type RateLimitResult =
   | { ok: true; remaining: number }
@@ -37,7 +53,8 @@ export function checkRateLimit(
 ): RateLimitResult {
   const bucket = buckets.get(key);
   if (!bucket || nowMs - bucket.windowStartMs >= windowMs) {
-    buckets.set(key, { count: 0, windowStartMs: nowMs });
+    // Nothing to remember until a hit is recorded.
+    if (bucket) buckets.delete(key);
     return { ok: true, remaining: limit };
   }
   if (bucket.count >= limit) {
@@ -58,7 +75,7 @@ export function hitRateLimit(
 ): void {
   const bucket = buckets.get(key);
   if (!bucket || nowMs - bucket.windowStartMs >= windowMs) {
-    buckets.set(key, { count: 1, windowStartMs: nowMs });
+    setBucket(key, { count: 1, windowStartMs: nowMs, windowMs });
     return;
   }
   bucket.count += 1;
