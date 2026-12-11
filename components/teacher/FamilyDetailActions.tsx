@@ -11,6 +11,8 @@ import {
   type FamilyStudent,
 } from "@/components/teacher/FamilyForm";
 import { familyDisplayName } from "@/lib/guardians";
+import { setFamilyArchived } from "@/lib/family-archive";
+import { useToast } from "@/components/ui/toast";
 
 /**
  * Action row + inline edit form for the family detail page. Server
@@ -27,7 +29,12 @@ export function FamilyDetailActions({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<{
+    message: string;
+    canArchive: boolean;
+  } | null>(null);
+  const { showToast } = useToast();
+  const archived = Boolean(guardian.archived_at);
 
   async function handleRotate() {
     setBusy(true);
@@ -45,11 +52,32 @@ export function FamilyDetailActions({
     setBusy(false);
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
-      setDeleteError(data.error ?? "Couldn't delete this family");
+      setDeleteError({
+        message: data.error ?? "Couldn't delete this family",
+        canArchive: data.canArchive === true,
+      });
       return;
     }
     setConfirmDelete(false);
     router.push("/families");
+    router.refresh();
+  }
+
+  async function handleArchive(next: boolean) {
+    setBusy(true);
+    const error = await setFamilyArchived(guardian.id, next);
+    setBusy(false);
+    if (error) {
+      showToast(error, "error");
+      return;
+    }
+    closeDeleteDialog();
+    showToast(
+      next
+        ? `${familyDisplayName(guardian)} archived`
+        : `${familyDisplayName(guardian)} restored`,
+      "success"
+    );
     router.refresh();
   }
 
@@ -81,6 +109,19 @@ export function FamilyDetailActions({
         <Button
           size="sm"
           variant="ghost"
+          disabled={busy}
+          onClick={() => handleArchive(!archived)}
+          title={
+            archived
+              ? "Show this family in your families list again"
+              : "Hide this family from your families list. Invoices, history and the portal link are kept."
+          }
+        >
+          {archived ? "Restore Family" : "Archive Family"}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
           className="text-error"
           onClick={() => setConfirmDelete(true)}
         >
@@ -108,16 +149,29 @@ export function FamilyDetailActions({
             </p>
             {deleteError && (
               <p className="text-sm text-error mb-4" role="alert">
-                {deleteError}
+                {deleteError.canArchive && archived
+                  ? "This family has invoices, so it can't be deleted: invoices are kept for your records. It's already archived and hidden from your families list."
+                  : deleteError.message}
               </p>
             )}
             <div className="flex gap-2 justify-end">
               <Button size="sm" variant="secondary" onClick={closeDeleteDialog}>
                 Cancel
               </Button>
-              <Button size="sm" variant="error" disabled={busy} onClick={handleDelete}>
-                {busy ? "Deleting..." : "Delete"}
-              </Button>
+              {deleteError?.canArchive && !archived ? (
+                <Button size="sm" disabled={busy} onClick={() => handleArchive(true)}>
+                  {busy ? "Archiving..." : "Archive Instead"}
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="error"
+                  disabled={busy || deleteError?.canArchive}
+                  onClick={handleDelete}
+                >
+                  {busy ? "Deleting..." : "Delete"}
+                </Button>
+              )}
             </div>
           </Card>
         </div>

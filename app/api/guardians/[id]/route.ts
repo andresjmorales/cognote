@@ -133,7 +133,7 @@ export async function DELETE(
     .eq("guardian_id", id);
   if ((invoiceCount ?? 0) > 0) {
     return NextResponse.json(
-      { error: familyHasInvoicesMessage(invoiceCount ?? 0) },
+      { error: familyHasInvoicesMessage(invoiceCount ?? 0), canArchive: true },
       { status: 409 }
     );
   }
@@ -148,7 +148,7 @@ export async function DELETE(
     // An invoice created between the check above and the delete.
     if (error.code === "23503") {
       return NextResponse.json(
-        { error: familyHasInvoicesMessage(1) },
+        { error: familyHasInvoicesMessage(1), canArchive: true },
         { status: 409 }
       );
     }
@@ -159,5 +159,5 @@ export async function DELETE(
 
 function familyHasInvoicesMessage(count: number): string {
   const noun = count === 1 ? "an invoice" : `${count} invoices`;
-  return `This family has ${noun}, so it can't be deleted. Invoices are kept for your records. Draft and void invoices can be deleted from Billing.`;
+  return `This family has ${noun}, so it can't be deleted: invoices are kept for your records. Archive the family instead to hide it from your families list.`;
 }

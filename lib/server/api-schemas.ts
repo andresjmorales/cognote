@@ -95,6 +95,8 @@ export const guardianCreateSchema = z.object({
 
 export const guardianUpdateSchema = guardianCreateSchema.partial();
 
+export const guardianArchiveSchema = z.object({ archived: z.boolean() });
+
 // ── Family intake links ─────────────────────────────────────────────────────
 
 export const intakeInviteCreateSchema = z.object({

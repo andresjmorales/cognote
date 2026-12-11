@@ -17,6 +17,8 @@ export interface FamilyGuardian {
   secondary_phone: string | null;
   email_recipients: EmailRecipients;
   portal_token: string;
+  /** Set when the family is archived. */
+  archived_at?: string | null;
 }
 
 export interface FamilyStudent {

@@ -12,6 +12,8 @@ import {
   type FamilyStudent,
 } from "@/components/teacher/FamilyForm";
 import { familyDisplayName } from "@/lib/guardians";
+import { setFamilyArchived } from "@/lib/family-archive";
+import { useToast } from "@/components/ui/toast";
 import {
   IntakeInvitesPanel,
   type IntakeInvite,
@@ -37,7 +39,12 @@ export function FamiliesManager({
   const [intakeOpen, setIntakeOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<FamilyGuardian | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<{
+    message: string;
+    canArchive: boolean;
+  } | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const { showToast } = useToast();
   const editorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -57,10 +64,32 @@ export function FamiliesManager({
     setBusy(false);
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
-      setDeleteError(data.error ?? "Couldn't delete this family");
+      setDeleteError({
+        message: data.error ?? "Couldn't delete this family",
+        canArchive: data.canArchive === true,
+      });
       return;
     }
     setConfirmDelete(null);
+    router.refresh();
+  }
+
+  async function handleArchive(g: FamilyGuardian, archived: boolean) {
+    setBusy(true);
+    const error = await setFamilyArchived(g.id, archived);
+    setBusy(false);
+    if (error) {
+      showToast(error, "error");
+      return;
+    }
+    if (confirmDelete?.id === g.id) closeDeleteDialog();
+    if (editing === g.id) setEditing(null);
+    showToast(
+      archived
+        ? `${familyDisplayName(g)} archived`
+        : `${familyDisplayName(g)} restored`,
+      "success"
+    );
     router.refresh();
   }
 
@@ -68,6 +97,12 @@ export function FamiliesManager({
     setConfirmDelete(null);
     setDeleteError(null);
   }
+
+  const activeGuardians = guardians.filter((g) => !g.archived_at);
+  const archivedGuardians = guardians.filter((g) => g.archived_at);
+  const visibleGuardians = showArchived
+    ? [...activeGuardians, ...archivedGuardians]
+    : activeGuardians;
 
   return (
     <div>
@@ -102,7 +137,15 @@ export function FamiliesManager({
         onClose={() => setIntakeOpen(false)}
       />
 
-      {guardians.length === 0 && editing === null ? (
+      {activeGuardians.length === 0 && editing === null && !showArchived ? (
+        archivedGuardians.length > 0 ? (
+          <Card className="text-center text-muted py-12">
+            <p className="text-lg">No active families</p>
+            <p className="text-sm">
+              Archived families are hidden. Use Show Archived below to see them.
+            </p>
+          </Card>
+        ) : (
         <Card className="text-center text-muted py-12">
           <p className="text-lg">No families yet</p>
           <p className="text-sm">
@@ -110,9 +153,10 @@ export function FamiliesManager({
             fill in their own details.
           </p>
         </Card>
+        )
       ) : (
         <div className="flex flex-col gap-3">
-          {guardians.map((g) => {
+          {visibleGuardians.map((g) => {
             const members = students.filter((s) => s.guardian_id === g.id);
             const primaryContact = [g.email, g.phone].filter(Boolean).join(" · ");
             const contacts = [
@@ -148,6 +192,11 @@ export function FamiliesManager({
                     >
                       {familyDisplayName(g)}
                     </Link>
+                    {g.archived_at && (
+                      <span className="ml-2 align-middle text-xs font-medium text-muted border border-border rounded px-1.5 py-0.5">
+                        Archived
+                      </span>
+                    )}
                     {contacts.length > 0 ? (
                       contacts.map((line, i) => (
                         <div key={i} className="text-sm text-muted">
@@ -180,6 +229,19 @@ export function FamiliesManager({
                     <Button
                       size="sm"
                       variant="ghost"
+                      disabled={busy}
+                      onClick={() => handleArchive(g, !g.archived_at)}
+                      title={
+                        g.archived_at
+                          ? "Show this family in your families list again"
+                          : "Hide this family from your families list. Invoices, history and the portal link are kept."
+                      }
+                    >
+                      {g.archived_at ? "Restore" : "Archive"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
                       className="text-error"
                       onClick={() => setConfirmDelete(g)}
                     >
@@ -204,6 +266,21 @@ export function FamiliesManager({
         </div>
       )}
 
+      {archivedGuardians.length > 0 && (
+        <div className="mt-4">
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={showArchived}
+            onClick={() => setShowArchived((v) => !v)}
+          >
+            {showArchived
+              ? "Hide Archived"
+              : `Show Archived (${archivedGuardians.length})`}
+          </Button>
+        </div>
+      )}
+
       {confirmDelete && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <Card className="max-w-sm w-full">
@@ -216,16 +293,33 @@ export function FamiliesManager({
             </p>
             {deleteError && (
               <p className="text-sm text-error mb-4" role="alert">
-                {deleteError}
+                {deleteError.canArchive && confirmDelete.archived_at
+                  ? "This family has invoices, so it can't be deleted: invoices are kept for your records. It's already archived and hidden from your families list."
+                  : deleteError.message}
               </p>
             )}
             <div className="flex gap-2 justify-end">
               <Button size="sm" variant="secondary" onClick={closeDeleteDialog}>
                 Cancel
               </Button>
-              <Button size="sm" variant="error" disabled={busy} onClick={handleDelete}>
-                {busy ? "Deleting..." : "Delete"}
-              </Button>
+              {deleteError?.canArchive && !confirmDelete.archived_at ? (
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => handleArchive(confirmDelete, true)}
+                >
+                  {busy ? "Archiving..." : "Archive Instead"}
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="error"
+                  disabled={busy || deleteError?.canArchive}
+                  onClick={handleDelete}
+                >
+                  {busy ? "Deleting..." : "Delete"}
+                </Button>
+              )}
             </div>
           </Card>
         </div>
