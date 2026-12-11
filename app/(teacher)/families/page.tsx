@@ -23,13 +23,13 @@ export default async function FamiliesPage() {
       supabase
         .from("guardians")
         .select(
-          "id, name, family_name, email, phone, secondary_name, secondary_email, secondary_phone, email_recipients, portal_token, created_at"
+          "id, name, family_name, email, phone, secondary_name, secondary_email, secondary_phone, email_recipients, portal_token, archived_at, created_at"
         )
         .eq("teacher_id", user.id)
         .order("name"),
       supabase
         .from("students")
-        .select("id, name, guardian_id")
+        .select("id, name, guardian_id, archived_at")
         .eq("teacher_id", user.id)
         .order("name"),
       supabase

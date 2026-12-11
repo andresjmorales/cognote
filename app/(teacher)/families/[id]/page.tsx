@@ -63,14 +63,14 @@ export default async function FamilyDetailPage({
       supabase
         .from("guardians")
         .select(
-          "id, name, family_name, email, phone, secondary_name, secondary_email, secondary_phone, email_recipients, portal_token, created_at"
+          "id, name, family_name, email, phone, secondary_name, secondary_email, secondary_phone, email_recipients, portal_token, archived_at, created_at"
         )
         .eq("id", id)
         .eq("teacher_id", user.id)
         .single(),
       supabase
         .from("students")
-        .select("id, name, guardian_id")
+        .select("id, name, guardian_id, archived_at")
         .eq("teacher_id", user.id)
         .order("name"),
       // The family's slots, filtered through the student join rather than by a
@@ -131,6 +131,18 @@ export default async function FamilyDetailPage({
           </p>
         </div>
       </div>
+
+      {guardian.archived_at && (
+        <Card padding="sm" className="mb-4 text-sm">
+          <span className="font-medium">Archived.</span>{" "}
+          <span className="text-muted">
+            This family is hidden from your families list and from the family
+            picker when adding a student. Its invoices, history and portal link
+            are unchanged. Use Restore Family to bring it back; its archived
+            students are restored separately from the Students page.
+          </span>
+        </Card>
+      )}
 
       <FamilyDetailActions
         guardian={guardian as FamilyGuardian}

@@ -83,6 +83,7 @@ export default async function StudentsPage({
       .from("guardians")
       .select("id, name, family_name")
       .eq("teacher_id", user.id)
+      .is("archived_at", null)
       .order("name"),
   ]);
 

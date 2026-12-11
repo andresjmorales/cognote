@@ -123,6 +123,21 @@ export async function DELETE(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Invoices reference their family with ON DELETE RESTRICT, so billing
+  // history is never lost by deleting a family. Say so instead of surfacing
+  // the raw foreign key error.
+  const { count: invoiceCount } = await supabase
+    .from("invoices")
+    .select("id", { count: "exact", head: true })
+    .eq("teacher_id", user.id)
+    .eq("guardian_id", id);
+  if ((invoiceCount ?? 0) > 0) {
+    return NextResponse.json(
+      { error: familyHasInvoicesMessage(invoiceCount ?? 0), canArchive: true },
+      { status: 409 }
+    );
+  }
+
   const { error } = await supabase
     .from("guardians")
     .delete()
@@ -130,7 +145,19 @@ export async function DELETE(
     .eq("teacher_id", user.id);
 
   if (error) {
+    // An invoice created between the check above and the delete.
+    if (error.code === "23503") {
+      return NextResponse.json(
+        { error: familyHasInvoicesMessage(1), canArchive: true },
+        { status: 409 }
+      );
+    }
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
   return NextResponse.json({ ok: true });
+}
+
+function familyHasInvoicesMessage(count: number): string {
+  const noun = count === 1 ? "an invoice" : `${count} invoices`;
+  return `This family has ${noun}, so it can't be deleted: invoices are kept for your records. Archive the family instead to hide it from your families list.`;
 }
