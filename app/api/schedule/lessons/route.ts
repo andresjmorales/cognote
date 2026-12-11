@@ -2,12 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { getPolicy } from "@/lib/server/scheduling";
 import { zonedTimeToUtc, oneToOne, isDateString } from "@/lib/schedule";
+import { findScheduleConflicts } from "@/lib/server/schedule-conflicts";
+import {
+  OVERLAP_ERROR,
+  hasOverlaps,
+  parseConflictPolicy,
+} from "@/lib/schedule-overlap";
 
 /**
  * Create an ad-hoc lesson (slot_id NULL) — used for one-off lessons and
  * make-ups. When makeupFor is set, it must reference an attendance row of a
  * cancellation for the same student; the UNIQUE constraint on
  * lessons.makeup_for guarantees a credit can only be redeemed once (§3).
+ * Overlaps follow lib/schedule-overlap.ts: conflictPolicy "block" returns
+ * 409 with the overlapping lessons/events; "warn" (the default) saves anyway.
  */
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
@@ -18,6 +26,10 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
+  const conflictPolicy = parseConflictPolicy(body.conflictPolicy);
+  if (conflictPolicy === null) {
+    return NextResponse.json({ error: "Invalid conflictPolicy" }, { status: 400 });
+  }
   if (
     !body.studentId ||
     !isDateString(body.date) ||
@@ -81,6 +93,26 @@ export async function POST(req: NextRequest) {
 
   const policy = await getPolicy(supabase, user.id);
   const startsAt = zonedTimeToUtc(body.date, body.time, policy.timezone);
+
+  if (conflictPolicy === "block") {
+    let conflicts;
+    try {
+      conflicts = await findScheduleConflicts(supabase, user.id, [
+        { startsAt: startsAt.toISOString(), durationMinutes },
+      ]);
+    } catch {
+      return NextResponse.json(
+        { error: "Failed to check schedule conflicts" },
+        { status: 500 }
+      );
+    }
+    if (hasOverlaps(conflicts)) {
+      return NextResponse.json(
+        { error: OVERLAP_ERROR, conflicts },
+        { status: 409 }
+      );
+    }
+  }
 
   const { data, error } = await supabase
     .from("lessons")

@@ -36,6 +36,19 @@ async function selectTodayOnMobileStrip(page: Page, timeZone: string) {
     .click();
 }
 
+/** Confirm the "Overlapping time" prompt if this save triggers it. */
+async function acceptOverlapIfAsked(page: Page) {
+  const dialog = page.getByRole("alertdialog", { name: "Overlapping time" });
+  const asked = await dialog
+    .waitFor({ state: "visible", timeout: 3_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (asked) {
+    await dialog.getByRole("button", { name: "Schedule anyway" }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+}
+
 async function openCalendar(page: Page) {
   await page.getByRole("button", { name: "Calendar", exact: true }).click();
   await page.waitForFunction(() => {
@@ -265,6 +278,8 @@ test.describe("mobile layout", () => {
       await form.locator("select").nth(0).selectOption({ label: longName });
       await form.locator("select").nth(1).selectOption({ label: todayLabel });
       await page.getByRole("button", { name: "Add Slot" }).last().click();
+      // The default 4:00 PM can overlap a seed lesson; double-booking is fine here.
+      await acceptOverlapIfAsked(page);
 
       await openCalendar(page);
       // The mobile week opens on content, not necessarily today. Select the
@@ -408,6 +423,8 @@ test.describe("mobile layout", () => {
       await form.locator("select").nth(0).selectOption({ label: name });
       await form.locator("select").nth(1).selectOption({ label: todayLabel });
       await page.getByRole("button", { name: "Add Slot" }).last().click();
+      // The default 4:00 PM can overlap a seed lesson; double-booking is fine here.
+      await acceptOverlapIfAsked(page);
 
       await openCalendar(page);
       // Select the day with the newly created slot before opening its card.

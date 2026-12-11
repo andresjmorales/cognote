@@ -10,6 +10,8 @@ import {
   toLocalDateString,
   type SlotRow,
 } from "@/lib/schedule";
+import { parseConflictPolicy } from "@/lib/schedule-overlap";
+import { slotOverlapResponse } from "@/lib/server/schedule-conflicts";
 
 interface UpcomingLesson {
   id: string;
@@ -151,6 +153,10 @@ export async function PUT(
   }
 
   const body = await req.json().catch(() => ({}));
+  const conflictPolicy = parseConflictPolicy(body.conflictPolicy);
+  if (conflictPolicy === null) {
+    return NextResponse.json({ error: "Invalid conflictPolicy" }, { status: 400 });
+  }
   const update: Record<string, unknown> = {};
   if (body.dayOfWeek !== undefined) {
     const day = Number(body.dayOfWeek);
@@ -220,6 +226,28 @@ export async function PUT(
     );
   }
 
+  // Only a change to when the slot meets can create a new overlap; rate or
+  // home-visit edits never re-check, so existing overlaps are left alone.
+  const changesTiming = [
+    "day_of_week",
+    "start_time",
+    "duration_minutes",
+    "start_date",
+    "end_date",
+    "active",
+  ].some((key) => key in update && normalize(update[key]) !== normalize(before[key]));
+  let policy: Awaited<ReturnType<typeof getPolicy>> | null = null;
+  if (conflictPolicy === "block" && changesTiming) {
+    policy = await getPolicy(supabase, user.id);
+    const blocked = await slotOverlapResponse(supabase, user.id, {
+      slot: { ...before, ...update } as SlotRow,
+      previous: before as SlotRow,
+      timeZone: policy.timezone,
+      today: toLocalDateString(new Date(), policy.timezone),
+    });
+    if (blocked) return blocked;
+  }
+
   const { data: slot, error } = await supabase
     .from("lesson_slots")
     .update(update)
@@ -245,7 +273,7 @@ export async function PUT(
 
   let warning: string | null = null;
   if (affectsLessons) {
-    const policy = await getPolicy(supabase, user.id);
+    policy ??= await getPolicy(supabase, user.id);
     const today = toLocalDateString(new Date(), policy.timezone);
     warning = await syncUpcomingLessons(
       supabase,

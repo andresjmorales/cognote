@@ -9,6 +9,11 @@ import {
 } from "./helpers/schedule";
 import { zonedTimeToUtc } from "../lib/schedule";
 
+/** The shared "Overlapping time — schedule anyway?" prompt. */
+function overlapDialog(page: Page) {
+  return page.getByRole("alertdialog", { name: "Overlapping time" });
+}
+
 function addDaysForTest(date: string, days: number): string {
   const [year, month, day] = date.split("-").map(Number);
   const value = new Date(Date.UTC(year, month - 1, day));
@@ -1337,6 +1342,7 @@ test.describe("schedule move API", () => {
         lessons: [
           {
             id: blocker.id,
+            studentName: expect.any(String),
             startsAt: blocker.starts_at,
             durationMinutes: 3 * 24 * 60,
           },
@@ -1615,6 +1621,7 @@ test.describe("schedule move API", () => {
         lessons: [
           {
             id: blocker.id,
+            studentName: expect.any(String),
             startsAt: blocker.starts_at,
             durationMinutes: 30,
           },
@@ -1659,6 +1666,7 @@ test.describe("schedule move API", () => {
         events: [
           {
             id: event.id,
+            title: expect.any(String),
             startsAt: event.startsAt,
             endsAt: event.endsAt,
           },
@@ -1700,6 +1708,7 @@ test.describe("schedule move API", () => {
         events: [
           {
             id: event.id,
+            title: expect.any(String),
             startsAt: event.startsAt,
             endsAt: null,
           },
@@ -1743,6 +1752,7 @@ test.describe("schedule move API", () => {
         events: [
           {
             id: event.id,
+            title: expect.any(String),
             startsAt: event.startsAt,
             endsAt: event.endsAt,
           },
@@ -1983,7 +1993,7 @@ test.describe("schedule move API", () => {
     await expect(agendaLesson).toBeVisible();
   });
 
-  test("undo restores the previous lesson position and sends a strict move", async ({
+  test("undo restores the previous lesson position without an overlap check", async ({
     page,
   }) => {
     const fixture = await createScheduleFixture(page);
@@ -2014,12 +2024,14 @@ test.describe("schedule move API", () => {
     );
     await undoButton.click();
 
+    // Undo returns the lesson to where it already was, so it never asks
+    // about overlaps there.
     const request = await undoRequest;
     expect(request.postDataJSON()).toEqual({
       date: monday,
       time: "09:00",
       durationMinutes: moving.duration_minutes,
-      conflictPolicy: "block",
+      conflictPolicy: "warn",
     });
 
     const movingCard = page.locator(`[data-lesson-id="${moving.id}"]`);
@@ -2271,7 +2283,7 @@ test.describe("schedule move API", () => {
     await expect(movingCard).toHaveAttribute("data-time", "10:30");
   });
 
-  test("undo conflict keeps the moved lesson and reports the blocker", async ({
+  test("undo restores the original time even if it now overlaps", async ({
     page,
   }) => {
     const fixture = await createScheduleFixture(page);
@@ -2301,15 +2313,15 @@ test.describe("schedule move API", () => {
     });
     await undoButton.click();
 
-    await expect(
-      page.getByRole("alert").filter({ hasText: /occupied|overlap/i })
-    ).toBeVisible();
-    const movingCard = page.locator(`[data-lesson-id="${moving.id}"]`);
-    await expect(movingCard).toHaveAttribute("data-date", tuesday);
-    await expect(movingCard).toHaveAttribute("data-time", "10:30");
+    // Undo puts the lesson back where it was, even though that spot now
+    // overlaps another lesson; it doesn't ask again.
     await expect(
       page.getByRole("status").filter({ hasText: "Move undone" })
-    ).toHaveCount(0);
+    ).toBeVisible();
+    await expect(overlapDialog(page)).toHaveCount(0);
+    const movingCard = page.locator(`[data-lesson-id="${moving.id}"]`);
+    await expect(movingCard).toHaveAttribute("data-date", monday);
+    await expect(movingCard).toHaveAttribute("data-time", "09:00");
   });
 
   test("a stale undo action cannot undo an older move", async ({ page }) => {
@@ -2467,7 +2479,7 @@ test.describe("schedule move API", () => {
     await expect(restoredAgendaLesson).toBeEnabled();
   });
 
-  test("a server conflict rolls back the optimistic move", async ({ page }) => {
+  test("a server conflict rolls back the optimistic move and asks", async ({ page }) => {
     const fixture = await createScheduleFixture(page);
     const monday = addDaysForTest(fixture.weekStart, 1);
     const tuesday = addDaysForTest(fixture.weekStart, 2);
@@ -2493,6 +2505,7 @@ test.describe("schedule move API", () => {
             events: [
               {
                 id: event.id,
+                title: blockerTitle,
                 startsAt: event.startsAt,
                 endsAt: event.endsAt,
               },
@@ -2508,14 +2521,17 @@ test.describe("schedule move API", () => {
     await expect(movingCard).toBeVisible();
     await dragLessonTo(page, moving.id, tuesday, "10:30");
 
-    await expect(
-      page.getByRole("alert").filter({ hasText: blockerTitle })
-    ).toBeVisible();
+    await expect(overlapDialog(page)).toContainText(blockerTitle);
+    await expect(movingCard).toHaveAttribute("data-date", monday);
+    await expect(movingCard).toHaveAttribute("data-time", "09:00");
+    await overlapDialog(page)
+      .getByRole("button", { name: "Pick another time" })
+      .click();
     await expect(movingCard).toHaveAttribute("data-date", monday);
     await expect(movingCard).toHaveAttribute("data-time", "09:00");
   });
 
-  test("a server lesson conflict names the blocking student", async ({ page }) => {
+  test("a server lesson conflict names the overlapping student", async ({ page }) => {
     const fixture = await createScheduleFixture(page);
     const blockerFixture = await createScheduleFixture(page);
     const monday = addDaysForTest(fixture.weekStart, 1);
@@ -2539,6 +2555,7 @@ test.describe("schedule move API", () => {
             lessons: [
               {
                 id: blocker.id,
+                studentName: blockerFixture.studentName,
                 startsAt: blocker.starts_at,
                 durationMinutes: blocker.duration_minutes,
               },
@@ -2555,11 +2572,12 @@ test.describe("schedule move API", () => {
     await expect(movingCard).toBeVisible();
     await dragLessonTo(page, moving.id, tuesday, "10:30");
 
-    const conflictAlert = page
-      .getByRole("alert")
-      .filter({ hasText: blockerFixture.studentName });
-    await expect(conflictAlert).toBeVisible();
-    await expect(conflictAlert).not.toContainText(fixture.studentName);
+    const conflictDialog = overlapDialog(page);
+    await expect(conflictDialog).toContainText(blockerFixture.studentName);
+    await expect(conflictDialog).not.toContainText(fixture.studentName);
+    await conflictDialog
+      .getByRole("button", { name: "Pick another time" })
+      .click();
     await expect(movingCard).toHaveAttribute("data-date", monday);
     await expect(movingCard).toHaveAttribute("data-time", "09:00");
   });
@@ -2629,7 +2647,7 @@ test.describe("schedule move API", () => {
     await expect(movingCard).toHaveAttribute("data-time", "09:00");
   });
 
-  test("dragging shows a conflict preview and refuses the drop", async ({
+  test("dragging onto an overlap previews it and asks before saving", async ({
     page,
   }) => {
     const fixture = await createScheduleFixture(page);
@@ -2654,10 +2672,11 @@ test.describe("schedule move API", () => {
     await expect(preview).toHaveAttribute("data-target-time", "10:00");
 
     await page.mouse.up();
+    await expect(overlapDialog(page)).toBeVisible();
+    await overlapDialog(page)
+      .getByRole("button", { name: "Pick another time" })
+      .click();
     await expect(movingCard).toHaveAttribute("data-time", "09:00");
-    await expect(
-      page.getByRole("alert").filter({ hasText: /overlap|occupied/i })
-    ).toBeVisible();
   });
 
   test("spring-forward drag preview matches rendered lesson geometry", async ({
@@ -2691,10 +2710,11 @@ test.describe("schedule move API", () => {
     await expectDragPreviewMatchesLessonGeometry(page, blocker.id);
 
     await page.mouse.up();
+    await expect(overlapDialog(page)).toBeVisible();
+    await overlapDialog(page)
+      .getByRole("button", { name: "Pick another time" })
+      .click();
     await expect(movingCard).toHaveAttribute("data-time", "09:00");
-    await expect(
-      page.getByRole("alert").filter({ hasText: /overlap|occupied/i })
-    ).toBeVisible();
   });
 
   test("fall-back drag preview matches rendered lesson geometry", async ({
@@ -2728,13 +2748,14 @@ test.describe("schedule move API", () => {
     await expectDragPreviewMatchesLessonGeometry(page, blocker.id);
 
     await page.mouse.up();
+    await expect(overlapDialog(page)).toBeVisible();
+    await overlapDialog(page)
+      .getByRole("button", { name: "Pick another time" })
+      .click();
     await expect(movingCard).toHaveAttribute("data-time", "09:00");
-    await expect(
-      page.getByRole("alert").filter({ hasText: /overlap|occupied/i })
-    ).toBeVisible();
   });
 
-  test("dragging onto an event refuses the drop", async ({ page }) => {
+  test("dragging onto an event asks before saving", async ({ page }) => {
     const fixture = await createScheduleFixture(page);
     const monday = addDaysForTest(fixture.weekStart, 1);
     const moving = await createFixtureLesson(page, fixture, {
@@ -2761,13 +2782,14 @@ test.describe("schedule move API", () => {
     await expect(preview).toHaveAttribute("data-conflict", "true");
 
     await page.mouse.up();
+    await expect(overlapDialog(page)).toContainText(title);
+    await overlapDialog(page)
+      .getByRole("button", { name: "Pick another time" })
+      .click();
     await expect(movingCard).toHaveAttribute("data-time", "09:00");
-    await expect(
-      page.getByRole("alert").filter({ hasText: /event|occupied/i })
-    ).toBeVisible();
   });
 
-  test("pen drag shows a conflict preview and refuses the drop", async ({
+  test("pen drag onto an overlap asks before saving", async ({
     page,
   }) => {
     const fixture = await createScheduleFixture(page);
@@ -2785,10 +2807,11 @@ test.describe("schedule move API", () => {
 
     await dragLessonWithPen(page, moving.id, monday, "10:00");
 
+    await expect(overlapDialog(page)).toBeVisible();
+    await overlapDialog(page)
+      .getByRole("button", { name: "Pick another time" })
+      .click();
     await expect(movingCard).toHaveAttribute("data-time", "09:00");
-    await expect(
-      page.getByRole("alert").filter({ hasText: /overlap|occupied/i })
-    ).toBeVisible();
   });
 
   test("pen drag sets touch-action and touch pointers stay scrollable", async ({
@@ -3071,7 +3094,7 @@ test.describe("schedule move API", () => {
     await expect(moveMode).toHaveCount(0);
   });
 
-  test("keyboard move conflict keeps mode and refuses save", async ({
+  test("keyboard move onto an overlap asks before saving", async ({
     page,
   }) => {
     const fixture = await createScheduleFixture(page);
@@ -3094,12 +3117,67 @@ test.describe("schedule move API", () => {
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("Enter");
 
-    await expect(
-      page.getByRole("alert").filter({ hasText: /overlap|occupied/i })
-    ).toBeVisible();
+    await expect(overlapDialog(page)).toBeVisible();
+    await overlapDialog(page)
+      .getByRole("button", { name: "Pick another time" })
+      .click();
     await expect(movingCard).toHaveAttribute("data-date", monday);
     await expect(movingCard).toHaveAttribute("data-time", "09:00");
-    await expect(page.getByTestId("move-mode")).toBeVisible();
+  });
+
+  test("confirming an overlapping drop saves the move", async ({ page }) => {
+    const fixture = await createScheduleFixture(page);
+    const monday = addDaysForTest(fixture.weekStart, 1);
+    const moving = await createFixtureLesson(page, fixture, {
+      date: monday,
+      time: "09:00",
+    });
+    await createFixtureLesson(page, fixture, { date: monday, time: "10:00" });
+
+    await gotoSchedule(page, fixture.weekStart);
+    const movingCard = page.locator(`[data-lesson-id="${moving.id}"]`);
+    await expect(movingCard).toBeVisible();
+
+    await dragLessonTo(page, moving.id, monday, "10:00");
+    await overlapDialog(page)
+      .getByRole("button", { name: "Schedule anyway" })
+      .click();
+
+    await expect(
+      page.getByRole("status").filter({ hasText: "Lesson moved" })
+    ).toBeVisible();
+    await expect(movingCard).toHaveAttribute("data-time", "10:00");
+  });
+
+  test("a cancelled lesson frees its time for a drop", async ({ page }) => {
+    const fixture = await createScheduleFixture(page);
+    const monday = addDaysForTest(fixture.weekStart, 1);
+    const moving = await createFixtureLesson(page, fixture, {
+      date: monday,
+      time: "09:00",
+    });
+    const cancelled = await createFixtureLesson(page, fixture, {
+      date: monday,
+      time: "10:00",
+    });
+    const mark = await page.request.put(
+      `/api/schedule/lessons/${cancelled.id}/attendance`,
+      { data: { status: "teacher_cancel", notifyFamily: false } }
+    );
+    expect(mark.ok()).toBe(true);
+
+    const response = await page.request.put(
+      `/api/schedule/lessons/${moving.id}`,
+      {
+        data: {
+          date: monday,
+          time: "10:00",
+          durationMinutes: 30,
+          conflictPolicy: "block",
+        },
+      }
+    );
+    expect(response.status()).toBe(200);
   });
 
   test("move mode keeps keyboard control after clicking a lesson card", async ({

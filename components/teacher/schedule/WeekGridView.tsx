@@ -24,6 +24,7 @@ import {
   clampGridStart,
   findGridConflicts,
   getGridCardSegmentsForWeek,
+  occupiesTime,
   getVisibleGridRange,
   gridScrollTopForAnchor,
   layoutGridCardSegments,
@@ -211,9 +212,8 @@ export interface WeekGridViewProps {
   lessons: WeekLesson[];
   events: WeekEvent[];
   onOpenLesson: (lesson: WeekLesson) => void;
+  /** Commits a move; an overlapping target is confirmed with the teacher there. */
   onMove: (lesson: WeekLesson, target: GridMoveTarget) => Promise<boolean>;
-  /** Called on a blocked drop; the optional variant rides the parent toast. */
-  onConflict: (message: string, variant?: "error") => void;
   disabled?: boolean;
 }
 
@@ -225,7 +225,6 @@ export function WeekGridView({
   events,
   onOpenLesson,
   onMove,
-  onConflict,
   disabled = false,
 }: WeekGridViewProps) {
   const days = useMemo(
@@ -398,7 +397,7 @@ export function WeekGridView({
       const other = lessonCards.find(
         (card) => card.id === conflicts.lessons[0].id
       );
-      return `Cannot move ${lesson.studentName} to ${target.time}: overlaps ${
+      return `${lesson.studentName} at ${target.time} overlaps ${
         other?.studentName ?? "another lesson"
       }`;
     }
@@ -406,9 +405,9 @@ export function WeekGridView({
       const other = eventCards.find(
         (card) => card.id === conflicts.events[0].id
       );
-      return `Cannot move ${lesson.studentName} to ${
-        target.time
-      }: occupied by event ${other?.title ?? "another event"}`;
+      return `${lesson.studentName} at ${target.time} overlaps event ${
+        other?.title ?? "another event"
+      }`;
     }
     return null;
   }
@@ -460,7 +459,8 @@ export function WeekGridView({
         startsAt: target.startsAt,
         durationMinutes: lesson.durationMinutes,
       },
-      lessonCards,
+      // Cancelled lessons free their time (same rule as the server).
+      lessonCards.filter((card) => occupiesTime(card.attendance?.status)),
       eventCards
     );
 
@@ -725,11 +725,7 @@ export function WeekGridView({
       event.preventDefault();
       const snapshot = moveModeSnapshot;
       if (!snapshot) return;
-      if (snapshot.conflictMessage) {
-        // Blocked: report it and keep the mode so the target can be changed.
-        onConflict(snapshot.conflictMessage, "error");
-        return;
-      }
+      // An overlapping target is allowed: onMove asks the teacher to confirm.
       setMoveMode(null);
       pendingMoveFocusRef.current = snapshot.lesson.id;
       void onMove(snapshot.lesson, snapshot.target);
@@ -771,12 +767,6 @@ export function WeekGridView({
       moveMode.lesson
     );
     if (!snapshot) return;
-    if (snapshot.conflictMessage) {
-      onConflict(snapshot.conflictMessage, "error");
-      // The click blurred the root; restore keyboard control of the mode.
-      gridRef.current?.focus();
-      return;
-    }
     setMoveMode(null);
     pendingMoveFocusRef.current = snapshot.lesson.id;
     void onMove(snapshot.lesson, snapshot.target);
@@ -869,11 +859,7 @@ export function WeekGridView({
     const { dragging, snapshot, lesson } = session;
     clearDragSession(session);
     if (!dragging || !snapshot) return;
-
-    if (snapshot.conflictMessage) {
-      onConflict(snapshot.conflictMessage, "error");
-      return;
-    }
+    // Overlaps aren't refused here: onMove asks the teacher to confirm.
     void onMove(lesson, snapshot.target);
   }
 
@@ -886,8 +872,9 @@ export function WeekGridView({
   }
 
   const dragAnnouncement = activePreview
-    ? (activePreview.conflictMessage ??
-      `Move ${activePreview.lesson.studentName} to ${activePreview.targetDate} ${activePreview.targetTime}`)
+    ? activePreview.conflictMessage
+      ? `${activePreview.conflictMessage} — you'll be asked to confirm`
+      : `Move ${activePreview.lesson.studentName} to ${activePreview.targetDate} ${activePreview.targetTime}`
     : "";
 
   return (
@@ -1344,7 +1331,7 @@ export function WeekGridView({
                             aria-hidden="true"
                             className={`absolute min-w-0 overflow-hidden rounded-lg border px-1.5 py-1 text-xs font-semibold ${
                               activePreview.conflictMessage
-                                ? "border-error bg-error/10 text-error"
+                                ? "border-warning bg-warning/20 text-foreground"
                                 : "border-success bg-success/10 text-success"
                             }`}
                             style={{
