@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ATTENDANCE_LABELS, formatShortDate, formatLessonDate } from "@/lib/schedule";
 import type { AttendanceStatus } from "@/lib/supabase/types";
+import { sendWithOverlapCheck, useOverlapPrompt } from "./overlap-confirm";
 
 export interface MakeupCredit {
   attendanceId: string;
@@ -27,6 +28,7 @@ export function MakeupPanel({
   timezone: string;
 }) {
   const router = useRouter();
+  const askToOverlap = useOverlapPrompt(timezone);
   const [scheduling, setScheduling] = useState<MakeupCredit | null>(null);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("16:00");
@@ -61,26 +63,34 @@ export function MakeupPanel({
     if (!scheduling) return;
     setBusy(true);
     setError(null);
-    const res = await fetch("/api/schedule/lessons", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        studentId: scheduling.studentId,
-        date,
-        time,
-        durationMinutes: scheduling.durationMinutes,
-        makeupFor: scheduling.attendanceId,
-        isHomeVisit,
-      }),
-    });
-    setBusy(false);
-    if (res.ok) {
-      setScheduling(null);
-      setIsHomeVisit(false);
-      router.refresh();
-    } else {
-      const data = await res.json().catch(() => ({}));
-      setError(data.error ?? "Failed to schedule make-up");
+    try {
+      const result = await sendWithOverlapCheck(
+        "/api/schedule/lessons",
+        "POST",
+        {
+          studentId: scheduling.studentId,
+          date,
+          time,
+          durationMinutes: scheduling.durationMinutes,
+          makeupFor: scheduling.attendanceId,
+          isHomeVisit,
+        },
+        askToOverlap
+      );
+      if (result.cancelled) return;
+      if (result.res.ok) {
+        setScheduling(null);
+        setIsHomeVisit(false);
+        router.refresh();
+      } else {
+        setError(
+          (result.data.error as string | undefined) ?? "Failed to schedule make-up"
+        );
+      }
+    } catch {
+      setError("Failed to schedule make-up. Check your connection.");
+    } finally {
+      setBusy(false);
     }
   }
 

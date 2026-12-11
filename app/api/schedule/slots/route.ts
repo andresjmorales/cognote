@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { materializeLessons, getPolicy } from "@/lib/server/scheduling";
 import { addDays, isDateString, toLocalDateString } from "@/lib/schedule";
+import { parseConflictPolicy } from "@/lib/schedule-overlap";
+import { slotOverlapResponse } from "@/lib/server/schedule-conflicts";
 
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
@@ -12,6 +14,10 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
+  const conflictPolicy = parseConflictPolicy(body.conflictPolicy);
+  if (conflictPolicy === null) {
+    return NextResponse.json({ error: "Invalid conflictPolicy" }, { status: 400 });
+  }
   const dayOfWeek = Number(body.dayOfWeek);
   if (
     !body.studentId ||
@@ -57,6 +63,27 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const durationMinutes = Number(body.durationMinutes) || 30;
+
+  if (conflictPolicy === "block") {
+    const blocked = await slotOverlapResponse(supabase, user.id, {
+      slot: {
+        id: "",
+        teacher_id: user.id,
+        student_id: body.studentId,
+        day_of_week: dayOfWeek,
+        start_time: body.startTime,
+        duration_minutes: durationMinutes,
+        start_date: startDate,
+        end_date: body.endDate || null,
+        active: true,
+      },
+      timeZone: policy.timezone,
+      today,
+    });
+    if (blocked) return blocked;
+  }
+
   const { data: slot, error } = await supabase
     .from("lesson_slots")
     .insert({
@@ -64,7 +91,7 @@ export async function POST(req: NextRequest) {
       student_id: body.studentId,
       day_of_week: dayOfWeek,
       start_time: body.startTime,
-      duration_minutes: Number(body.durationMinutes) || 30,
+      duration_minutes: durationMinutes,
       // Explicit local date — the DB default CURRENT_DATE is the *UTC* date,
       // which is already tomorrow during US evenings, silently skipping a
       // same-day slot's first occurrence.

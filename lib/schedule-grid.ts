@@ -35,6 +35,15 @@ export function clampGridStart(
   );
 }
 
+/**
+ * Whether a lesson still holds its time for overlap checks. A cancelled
+ * lesson frees its time — that is exactly where a make-up often goes — while
+ * attended, no-show and unmarked lessons keep it.
+ */
+export function occupiesTime(status: string | null | undefined): boolean {
+  return status !== "student_cancel" && status !== "teacher_cancel";
+}
+
 export interface GridLesson {
   id: string;
   studentId: string;

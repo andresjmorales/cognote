@@ -125,7 +125,7 @@ Migrations live in `supabase/migrations/`.
 | POST | `/api/schedule/slots` | Create recurring slot |
 | PUT/DELETE | `/api/schedule/slots/[id]` | Update / end slot |
 | POST | `/api/schedule/lessons` | Ad-hoc or make-up lesson |
-| DELETE | `/api/schedule/lessons/[id]` | Remove occurrence |
+| PUT/DELETE | `/api/schedule/lessons/[id]` | Move / update / remove occurrence |
 | PUT | `/api/schedule/lessons/[id]/attendance` | Mark attendance |
 | PUT | `/api/schedule/lessons/[id]/note` | Save note (optional email) |
 | GET/PUT | `/api/settings/policy` | Studio policy |
@@ -138,6 +138,8 @@ Migrations live in `supabase/migrations/`.
 | POST | `/api/hosted-billing/checkout` | CogNote Hosted Pro Checkout (platform Stripe) |
 | POST | `/api/hosted-billing/portal` | Stripe Customer Portal (cancel / payment method) |
 | POST | `/api/hosted-billing/webhook` | Platform subscription webhooks |
+
+**Schedule overlaps.** Slot, one-off, make-up and move writes share one rule (`lib/schedule-overlap.ts`): with `conflictPolicy: "block"` the route returns 409 with the overlapping lessons and events instead of saving; the UI then asks "schedule anyway?" and resends with `"warn"` (the default for API callers). Cancelled lessons free their time. Overlaps are never a database constraint, and a check only covers the time being written now (a slot edit only reports overlaps it adds), so lessons that already overlap stay valid and are never re-prompted for unrelated edits.
 
 ### Student & family (token-based, no auth)
 

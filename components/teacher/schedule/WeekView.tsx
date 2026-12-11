@@ -29,6 +29,8 @@ import {
   WeekGridView,
 } from "./WeekGridView";
 import { useWeekTransition } from "./useWeekTransition";
+import { sendWithOverlapCheck, useOverlapPrompt } from "./overlap-confirm";
+import { hasOverlaps, type OverlapConflicts } from "@/lib/schedule-overlap";
 
 export interface WeekLesson {
   id: string;
@@ -68,10 +70,7 @@ interface MoveResponse {
   duration_minutes?: number;
   rescheduled_from_date?: string | null;
   error?: string;
-  conflicts?: {
-    lessons?: { id: string; startsAt: string; durationMinutes: number }[];
-    events?: { id: string; startsAt: string; endsAt: string | null }[];
-  };
+  conflicts?: OverlapConflicts;
 }
 
 const inputClass =
@@ -126,6 +125,7 @@ export function WeekView({
   const router = useRouter();
   const { showToast } = useToast();
   const confirm = useConfirm();
+  const askToOverlap = useOverlapPrompt(timezone);
   const [openLesson, setOpenLesson] = useState<WeekLesson | null>(null);
   const [showAdHoc, setShowAdHoc] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -232,11 +232,32 @@ export function WeekView({
     setMovingId(null);
   }
 
+  /**
+   * Move a lesson. Every move path (drag, tap, keyboard, the lesson dialog)
+   * comes through here: the server refuses an overlap first, the teacher is
+   * asked "schedule anyway?", and a yes resends allowing it.
+   */
   async function moveLesson(
     lesson: WeekLesson,
     target: GridMoveTarget,
-    options?: { undoable?: boolean }
+    options?: { undoable?: boolean; allowOverlap?: boolean }
   ): Promise<boolean> {
+    const result = await sendLessonMove(lesson, target, options);
+    if (typeof result === "boolean") return result;
+    if (!(await askToOverlap(result.overlap))) return false;
+    return (
+      (await sendLessonMove(lesson, target, {
+        ...options,
+        allowOverlap: true,
+      })) === true
+    );
+  }
+
+  async function sendLessonMove(
+    lesson: WeekLesson,
+    target: GridMoveTarget,
+    options?: { undoable?: boolean; allowOverlap?: boolean }
+  ): Promise<boolean | { overlap: OverlapConflicts }> {
     if (!beginLessonMove(lesson.id)) return false;
     const current =
       options?.undoable === false
@@ -296,30 +317,23 @@ export function WeekView({
           date: target.date,
           time: target.time,
           durationMinutes: target.durationMinutes,
-          conflictPolicy: "block",
+          conflictPolicy: options?.allowOverlap ? "warn" : "block",
         }),
       });
       const data = ((await res.json().catch(() => ({}))) ?? {}) as MoveResponse;
       if (!res.ok) {
         setMoveOverrides((prev) => ({ ...prev, [lesson.id]: previous }));
-        const conflictNames = [
-          ...(data.conflicts?.lessons ?? []).map(
-            (conflict) =>
-              effectiveLessons.find((item) => item.id === conflict.id)
-                ?.studentName
-          ),
-          ...(data.conflicts?.events ?? []).map(
-            (conflict) => events.find((event) => event.id === conflict.id)?.title
-          ),
-        ].filter(
-          (name): name is string => typeof name === "string" && name.length > 0
-        );
-        notify(
-          conflictNames.length
-            ? `That time is already occupied by ${[...new Set(conflictNames)].join(", ")}`
-            : (data.error ?? "Failed to move lesson"),
-          "error"
-        );
+        if (
+          res.status === 409 &&
+          !options?.allowOverlap &&
+          hasOverlaps(data.conflicts)
+        ) {
+          if (token !== null && latestMoveRef.current?.token === token) {
+            latestMoveRef.current = null;
+          }
+          return { overlap: data.conflicts! };
+        }
+        notify(data.error ?? "Failed to move lesson", "error");
         return false;
       }
 
@@ -365,8 +379,11 @@ export function WeekView({
                     ) {
                       return;
                     }
+                    // Undo restores where the lesson already was, even if
+                    // that spot overlapped something; don't ask again.
                     void moveLesson(latest.current, latest.previous, {
                       undoable: false,
+                      allowOverlap: true,
                     });
                   },
                 },
@@ -679,7 +696,6 @@ export function WeekView({
             events={events}
             onOpenLesson={openLessonModal}
             onMove={moveLesson}
-            onConflict={notify}
             disabled={mutationBusy}
           />
         </>
@@ -842,6 +858,7 @@ export function WeekView({
           defaultDate={
             today >= weekStart && today <= addDays(weekStart, 6) ? today : weekStart
           }
+          timezone={timezone}
           busy={mutationBusy}
           setBusy={setBusy}
           onClose={() => setShowAdHoc(false)}
@@ -1560,6 +1577,7 @@ function AdHocModal({
   students,
   durationOptions,
   defaultDate,
+  timezone,
   busy,
   setBusy,
   onClose,
@@ -1569,12 +1587,14 @@ function AdHocModal({
   students: { id: string; name: string }[];
   durationOptions: number[];
   defaultDate: string;
+  timezone: string;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   onClose: () => void;
   onSaved: (date: string) => void;
   notify: (message: string, variant?: "success" | "error" | "info") => void;
 }) {
+  const askToOverlap = useOverlapPrompt(timezone);
   const [studentId, setStudentId] = useState(students[0]?.id ?? "");
   const [date, setDate] = useState(defaultDate);
   const [time, setTime] = useState("16:00");
@@ -1586,22 +1606,26 @@ function AdHocModal({
     if (!studentId) return;
     setBusy(true);
     try {
-      const res = await fetch("/api/schedule/lessons", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const result = await sendWithOverlapCheck(
+        "/api/schedule/lessons",
+        "POST",
+        {
           studentId,
           date,
           time,
           durationMinutes: duration,
           isHomeVisit,
-        }),
-      });
-      if (res.ok) {
+        },
+        askToOverlap
+      );
+      if (result.cancelled) return;
+      if (result.res.ok) {
         onSaved(date);
       } else {
-        const data = await res.json().catch(() => ({}));
-        notify(data.error ?? "Failed to schedule lesson", "error");
+        notify(
+          (result.data.error as string | undefined) ?? "Failed to schedule lesson",
+          "error"
+        );
       }
     } catch {
       notify("Failed to schedule lesson. Check your connection.", "error");

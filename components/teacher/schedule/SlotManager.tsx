@@ -8,6 +8,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { centsToDollarsInput, dollarsToCents } from "@/lib/billing";
 import { formatLessonDate, nextWeekdayOnOrAfter } from "@/lib/schedule";
+import { sendWithOverlapCheck, useOverlapPrompt } from "./overlap-confirm";
 
 interface Slot {
   id: string;
@@ -41,15 +42,18 @@ export function SlotManager({
   students,
   durationOptions,
   today,
+  timezone,
 }: {
   slots: Slot[];
   students: { id: string; name: string }[];
   durationOptions: number[];
   /** Today's date in the studio timezone ("YYYY-MM-DD"). */
   today: string;
+  timezone: string;
 }) {
   const router = useRouter();
   const confirm = useConfirm();
+  const askToOverlap = useOverlapPrompt(timezone);
   const { showToast } = useToast();
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -91,6 +95,38 @@ export function SlotManager({
     }
   }
 
+  /**
+   * Add or change a slot's times. If its upcoming lessons would overlap
+   * others, the teacher is asked first; cancelling is not an error.
+   */
+  async function sendSlotTimes(
+    url: string,
+    method: "POST" | "PUT",
+    body: Record<string, unknown>,
+    fallbackError: string
+  ): Promise<
+    | { ok: true; data: { warning?: string } }
+    | { ok: false; error: string }
+    | { ok: false; cancelled: true }
+  > {
+    setSaving(true);
+    try {
+      const result = await sendWithOverlapCheck(url, method, body, askToOverlap);
+      if (result.cancelled) return { ok: false, cancelled: true };
+      if (!result.res.ok) {
+        return {
+          ok: false,
+          error: (result.data.error as string | undefined) ?? fallbackError,
+        };
+      }
+      return { ok: true, data: result.data as { warning?: string } };
+    } catch {
+      return { ok: false, error: `${fallbackError}. Check your connection.` };
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function startEdit(slot: Slot) {
     setAdding(false);
     setEditingId(slot.id);
@@ -122,23 +158,21 @@ export function SlotManager({
       return;
     }
     setError(null);
-    const result = await send(
+    const result = await sendSlotTimes(
       "/api/schedule/slots",
+      "POST",
       {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          studentId,
-          dayOfWeek,
-          startTime,
-          durationMinutes: duration,
-          rateCents,
-          isHomeVisit,
-          startDate: startDate || today,
-        }),
+        studentId,
+        dayOfWeek,
+        startTime,
+        durationMinutes: duration,
+        rateCents,
+        isHomeVisit,
+        startDate: startDate || today,
       },
       "Failed to add slot"
     );
+    if ("cancelled" in result) return;
     if (result.ok) {
       setAdding(false);
       setRateDollars("");
@@ -159,22 +193,20 @@ export function SlotManager({
       return;
     }
     setError(null);
-    const result = await send(
+    const result = await sendSlotTimes(
       `/api/schedule/slots/${editingId}`,
+      "PUT",
       {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          dayOfWeek,
-          startTime,
-          durationMinutes: duration,
-          rateCents,
-          isHomeVisit,
-          startDate: startDate || today,
-        }),
+        dayOfWeek,
+        startTime,
+        durationMinutes: duration,
+        rateCents,
+        isHomeVisit,
+        startDate: startDate || today,
       },
       "Failed to update slot"
     );
+    if ("cancelled" in result) return;
     if (result.ok) {
       setEditingId(null);
       if (result.data.warning) showToast(result.data.warning, "error");
@@ -185,15 +217,13 @@ export function SlotManager({
   }
 
   async function toggleActive(slot: Slot) {
-    const result = await send(
+    const result = await sendSlotTimes(
       `/api/schedule/slots/${slot.id}`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ active: !slot.active }),
-      },
+      "PUT",
+      { active: !slot.active },
       slot.active ? "Failed to pause slot" : "Failed to resume slot"
     );
+    if ("cancelled" in result) return;
     if (!result.ok) showToast(result.error, "error");
     else if (result.data.warning) showToast(result.data.warning, "error");
     refresh();
