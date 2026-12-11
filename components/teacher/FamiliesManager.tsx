@@ -37,6 +37,7 @@ export function FamiliesManager({
   const [intakeOpen, setIntakeOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<FamilyGuardian | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -49,12 +50,23 @@ export function FamiliesManager({
   async function handleDelete() {
     if (!confirmDelete) return;
     setBusy(true);
+    setDeleteError(null);
     const res = await fetch(`/api/guardians/${confirmDelete.id}`, {
       method: "DELETE",
     });
     setBusy(false);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setDeleteError(data.error ?? "Couldn't delete this family");
+      return;
+    }
     setConfirmDelete(null);
-    if (res.ok) router.refresh();
+    router.refresh();
+  }
+
+  function closeDeleteDialog() {
+    setConfirmDelete(null);
+    setDeleteError(null);
   }
 
   return (
@@ -202,8 +214,13 @@ export function FamiliesManager({
               The portal link stops working and students are unlinked from this family.
               Students and their practice history are kept.
             </p>
+            {deleteError && (
+              <p className="text-sm text-error mb-4" role="alert">
+                {deleteError}
+              </p>
+            )}
             <div className="flex gap-2 justify-end">
-              <Button size="sm" variant="secondary" onClick={() => setConfirmDelete(null)}>
+              <Button size="sm" variant="secondary" onClick={closeDeleteDialog}>
                 Cancel
               </Button>
               <Button size="sm" variant="error" disabled={busy} onClick={handleDelete}>
