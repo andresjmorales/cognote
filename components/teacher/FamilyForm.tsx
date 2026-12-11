@@ -25,6 +25,8 @@ export interface FamilyStudent {
   id: string;
   name: string;
   guardian_id: string | null;
+  /** Set when the student is archived. */
+  archived_at?: string | null;
 }
 
 interface NewStudentDraft {

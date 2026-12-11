@@ -73,9 +73,22 @@ export interface DerivePeriodOptions {
   };
 }
 
+/** A student with billable lessons in the period but no family to bill. */
+export interface NoFamilyStudentLessons {
+  studentId: string;
+  studentName: string;
+  lessonCount: number;
+}
+
 export interface DerivedPeriod {
   items: InvoiceItemDraft[];
   skippedAlreadyInvoiced: number;
+  /**
+   * Billable lessons left off every invoice because the student has no family
+   * (practice-only students). Invoices belong to a family, so these can't be
+   * billed until the student is linked to one.
+   */
+  noFamilyLessons: NoFamilyStudentLessons[];
   /** lessonId → packageId for lessons newly covered by a credit. */
   newRedemptions: Map<string, string>;
   /** Lessons newly covered by a credit, per guardian. */
@@ -195,6 +208,21 @@ export async function derivePeriodItems(
     });
   }
 
+  const noFamilyByStudent = new Map<string, NoFamilyStudentLessons>();
+  for (const lesson of inputs) {
+    if (lesson.guardianId || !isBillable(lesson, policy)) continue;
+    const entry = noFamilyByStudent.get(lesson.studentId) ?? {
+      studentId: lesson.studentId,
+      studentName: lesson.studentName,
+      lessonCount: 0,
+    };
+    entry.lessonCount += 1;
+    noFamilyByStudent.set(lesson.studentId, entry);
+  }
+  const noFamilyLessons = [...noFamilyByStudent.values()].sort((a, b) =>
+    a.studentName.localeCompare(b.studentName)
+  );
+
   const redeemed = options.credits?.redeemedLessonIds ?? new Set<string>();
   const billable = inputs.filter(
     (lesson) => lesson.guardianId && isBillable(lesson, policy)
@@ -229,6 +257,7 @@ export async function derivePeriodItems(
       travelInvoicedLessonIds: options.travelInvoicedLessonIds,
     }),
     skippedAlreadyInvoiced,
+    noFamilyLessons,
     newRedemptions,
     creditedByGuardian,
   };
@@ -401,6 +430,7 @@ export interface PreviewPeriodResult {
   })[];
   totalCents: number;
   skippedAlreadyInvoiced: number;
+  noFamilyLessons: NoFamilyStudentLessons[];
   creditsToUse: number;
 }
 
@@ -446,6 +476,7 @@ export async function previewPeriodDrafts(
     drafts,
     totalCents: drafts.reduce((sum, d) => sum + d.subtotalCents, 0),
     skippedAlreadyInvoiced: result.skippedAlreadyInvoiced,
+    noFamilyLessons: result.noFamilyLessons,
     creditsToUse: result.newRedemptions.size,
   };
 }

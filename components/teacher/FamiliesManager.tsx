@@ -14,6 +14,7 @@ import {
 import { familyDisplayName } from "@/lib/guardians";
 import { setFamilyArchived } from "@/lib/family-archive";
 import { useToast } from "@/components/ui/toast";
+import { ArchiveFamilyDialog } from "@/components/teacher/ArchiveFamilyDialog";
 import {
   IntakeInvitesPanel,
   type IntakeInvite,
@@ -44,6 +45,7 @@ export function FamiliesManager({
     canArchive: boolean;
   } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [archiving, setArchiving] = useState<FamilyGuardian | null>(null);
   const { showToast } = useToast();
   const editorRef = useRef<HTMLDivElement>(null);
 
@@ -96,6 +98,32 @@ export function FamiliesManager({
   function closeDeleteDialog() {
     setConfirmDelete(null);
     setDeleteError(null);
+  }
+
+  function activeMembers(g: FamilyGuardian) {
+    return students.filter((s) => s.guardian_id === g.id && !s.archived_at);
+  }
+
+  /** Ask about the family's students first when it still has active ones. */
+  function requestArchive(g: FamilyGuardian) {
+    closeDeleteDialog();
+    if (activeMembers(g).length > 0) {
+      setArchiving(g);
+    } else {
+      handleArchive(g, true);
+    }
+  }
+
+  function onArchivedFromDialog(g: FamilyGuardian, withStudents: boolean) {
+    setArchiving(null);
+    if (editing === g.id) setEditing(null);
+    showToast(
+      withStudents
+        ? `${familyDisplayName(g)} and its students archived`
+        : `${familyDisplayName(g)} archived`,
+      "success"
+    );
+    router.refresh();
   }
 
   const activeGuardians = guardians.filter((g) => !g.archived_at);
@@ -230,7 +258,9 @@ export function FamiliesManager({
                       size="sm"
                       variant="ghost"
                       disabled={busy}
-                      onClick={() => handleArchive(g, !g.archived_at)}
+                      onClick={() =>
+                        g.archived_at ? handleArchive(g, false) : requestArchive(g)
+                      }
                       title={
                         g.archived_at
                           ? "Show this family in your families list again"
@@ -281,6 +311,15 @@ export function FamiliesManager({
         </div>
       )}
 
+      {archiving && (
+        <ArchiveFamilyDialog
+          guardian={archiving}
+          activeStudents={activeMembers(archiving)}
+          onClose={() => setArchiving(null)}
+          onArchived={(withStudents) => onArchivedFromDialog(archiving, withStudents)}
+        />
+      )}
+
       {confirmDelete && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <Card className="max-w-sm w-full">
@@ -306,7 +345,7 @@ export function FamiliesManager({
                 <Button
                   size="sm"
                   disabled={busy}
-                  onClick={() => handleArchive(confirmDelete, true)}
+                  onClick={() => requestArchive(confirmDelete)}
                 >
                   {busy ? "Archiving..." : "Archive Instead"}
                 </Button>

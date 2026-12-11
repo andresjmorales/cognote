@@ -29,7 +29,7 @@ export default async function FamiliesPage() {
         .order("name"),
       supabase
         .from("students")
-        .select("id, name, guardian_id")
+        .select("id, name, guardian_id, archived_at")
         .eq("teacher_id", user.id)
         .order("name"),
       supabase

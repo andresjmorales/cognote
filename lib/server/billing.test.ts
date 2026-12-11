@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_POLICY, type StudioPolicy } from "@/lib/schedule";
-import { createDraftInvoices } from "@/lib/server/billing";
+import { createDraftInvoices, previewPeriodDrafts } from "@/lib/server/billing";
 import { recordRedemptions } from "@/lib/server/credits";
 
 // The redemption write is the one step that needs a real credit balance to
@@ -114,7 +114,13 @@ function stubSupabase(queues: Record<string, QueryResult[]>): {
 
 function lessonRow(
   id: string,
-  opts: { guardianId?: string; studentId?: string; rateCents?: number } = {}
+  opts: {
+    guardianId?: string | null;
+    studentId?: string;
+    studentName?: string;
+    rateCents?: number;
+    attendance?: "attended" | "teacher_cancel" | "student_cancel" | "no_show";
+  } = {}
 ) {
   const studentId = opts.studentId ?? "student-1";
   return {
@@ -128,13 +134,14 @@ function lessonRow(
     is_home_visit: false,
     students: {
       id: studentId,
-      name: "Ada",
-      guardian_id: opts.guardianId ?? "guardian-1",
+      name: opts.studentName ?? "Ada",
+      // null is a practice-only student with no family.
+      guardian_id: opts.guardianId === undefined ? "guardian-1" : opts.guardianId,
       default_rate_cents: null,
       travel_fee_cents: null,
     },
     lesson_slots: { rate_cents: opts.rateCents ?? 6000 },
-    attendance: [{ status: "attended", notice_at: null }],
+    attendance: [{ status: opts.attendance ?? "attended", notice_at: null }],
   };
 }
 
@@ -417,5 +424,46 @@ describe("createDraftInvoices", () => {
     ).toBe(false);
     expect(manualResult.error).toBeUndefined();
     expect(manualResult.created).toEqual(["invoice-1"]);
+  });
+});
+
+describe("previewPeriodDrafts", () => {
+  it("lists billable lessons for students with no family instead of dropping them silently", async () => {
+    const { client } = stubSupabase({
+      invoice_items: [{ data: [] }, { data: [] }],
+      lessons: [
+        {
+          data: [
+            lessonRow("lesson-1"),
+            lessonRow("lesson-2", { guardianId: null, studentId: "solo-b", studentName: "Bea" }),
+            lessonRow("lesson-3", { guardianId: null, studentId: "solo-a", studentName: "Abe" }),
+            lessonRow("lesson-4", { guardianId: null, studentId: "solo-b", studentName: "Bea" }),
+            // Not billable under the default policy, so not reported either.
+            lessonRow("lesson-5", {
+              guardianId: null,
+              studentId: "solo-c",
+              studentName: "Cy",
+              attendance: "teacher_cancel",
+            }),
+          ],
+        },
+      ],
+      guardians: [{ data: [{ id: "guardian-1", name: "Lovelace", family_name: null }] }],
+    });
+
+    const preview = await previewPeriodDrafts(
+      client,
+      TEACHER_ID,
+      PERIOD_START,
+      PERIOD_END,
+      POLICY
+    );
+
+    expect(preview.drafts.map((d) => d.guardianId)).toEqual(["guardian-1"]);
+    expect(preview.drafts[0].items).toHaveLength(1);
+    expect(preview.noFamilyLessons).toEqual([
+      { studentId: "solo-a", studentName: "Abe", lessonCount: 1 },
+      { studentId: "solo-b", studentName: "Bea", lessonCount: 2 },
+    ]);
   });
 });

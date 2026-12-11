@@ -79,7 +79,10 @@ export default function HelpPage() {
             a student with an email or phone (or mark them as an adult
             student), CogNote creates a singleton family so portal and billing
             work immediately. Linking a student into another family moves them;
-            empty singleton families without invoices are removed.
+            empty singleton families without invoices are removed. A student
+            added without contact info is practice-only: they have no family,
+            so they have no portal and their lessons are not invoiced until
+            you link them to one. Billing previews list any such lessons.
           </p>
           <p className="text-muted">
             If a portal link is shared too widely, use{" "}
@@ -97,6 +100,21 @@ export default function HelpPage() {
               left off. Restore an archived student any time from the Students
               tab (switch the filter to Archived); archived students do not
               count toward plan limits.
+            </p>
+          </div>
+          <div>
+            <h3 className="font-medium">Archiving families</h3>
+            <p className="text-muted">
+              A family with invoices can&apos;t be deleted, because invoices
+              are kept for your records. When a family leaves, use{" "}
+              <strong>Archive</strong> on the Families page instead: the family
+              is hidden from your list and from the family picker when adding a
+              student, and you can choose to archive its students at the same
+              time. Invoices, history, and the portal link are kept. Use{" "}
+              <strong>Show Archived</strong> to find it again and{" "}
+              <strong>Restore</strong> to bring it back; restoring a family
+              doesn&apos;t restore its students, so restore any who return from
+              the Students tab.
             </p>
           </div>
         </div>

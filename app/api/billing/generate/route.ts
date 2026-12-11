@@ -46,6 +46,7 @@ export async function POST(req: NextRequest) {
         totalFamilies: preview.drafts.length,
         totalCents: preview.totalCents,
         skippedAlreadyInvoiced: preview.skippedAlreadyInvoiced,
+        noFamilyLessons: preview.noFamilyLessons,
         creditsToUse: preview.creditsToUse,
       });
     }

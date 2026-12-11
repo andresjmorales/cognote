@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { formatMoney } from "@/lib/billing";
+import type { NoFamilyStudentLessons } from "@/lib/server/billing";
 
 const inputClass =
   "px-3 py-2 rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm";
@@ -39,6 +40,7 @@ export function GenerateInvoicesModal({
     drafts: PreviewDraft[];
     totalCents: number;
     skippedAlreadyInvoiced: number;
+    noFamilyLessons: NoFamilyStudentLessons[];
     creditsToUse: number;
   } | null>(null);
 
@@ -65,6 +67,7 @@ export function GenerateInvoicesModal({
       drafts: data.drafts,
       totalCents: data.totalCents,
       skippedAlreadyInvoiced: data.skippedAlreadyInvoiced ?? 0,
+      noFamilyLessons: data.noFamilyLessons ?? [],
       creditsToUse: data.creditsToUse ?? 0,
     });
   }
@@ -143,6 +146,31 @@ export function GenerateInvoicesModal({
                 free its lessons, or use Regenerate on a draft to refresh it.
               </p>
             )}
+            {preview.noFamilyLessons.length > 0 && (
+              <div className="text-xs bg-surface-dim rounded-lg px-3 py-2">
+                <p className="font-medium mb-1">
+                  Not invoiced: no family linked
+                </p>
+                <ul className="text-muted mb-1">
+                  {preview.noFamilyLessons.map((s) => (
+                    <li key={s.studentId}>
+                      <Link
+                        href={`/students/${s.studentId}`}
+                        className="underline hover:text-foreground"
+                      >
+                        {s.studentName}
+                      </Link>{" "}
+                      · {s.lessonCount} billable lesson
+                      {s.lessonCount === 1 ? "" : "s"}
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-muted">
+                  Invoices go to a family. Link these students to a family (or
+                  give them contact info) and preview again to bill them.
+                </p>
+              </div>
+            )}
             {preview.creditsToUse > 0 && (
               <p className="text-xs text-muted bg-surface-dim rounded-lg px-3 py-2">
                 {preview.creditsToUse} lesson
@@ -161,9 +189,11 @@ export function GenerateInvoicesModal({
               </>
             ) : preview.drafts.length === 0 ? (
               <p className="text-sm text-muted">
-                {preview.skippedAlreadyInvoiced > 0
-                  ? "Nothing new to invoice. Everything billable in this period is already covered."
-                  : "No billable lessons in this period. Mark attendance first, or adjust billability in Studio."}
+                {preview.noFamilyLessons.length > 0
+                  ? "Nothing new to invoice. The billable lessons left in this period are for students with no family (above)."
+                  : preview.skippedAlreadyInvoiced > 0
+                    ? "Nothing new to invoice. Everything billable in this period is already covered."
+                    : "No billable lessons in this period. Mark attendance first, or adjust billability in Studio."}
               </p>
             ) : (
               <>

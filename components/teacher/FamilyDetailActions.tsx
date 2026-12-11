@@ -13,6 +13,7 @@ import {
 import { familyDisplayName } from "@/lib/guardians";
 import { setFamilyArchived } from "@/lib/family-archive";
 import { useToast } from "@/components/ui/toast";
+import { ArchiveFamilyDialog } from "@/components/teacher/ArchiveFamilyDialog";
 
 /**
  * Action row + inline edit form for the family detail page. Server
@@ -35,6 +36,10 @@ export function FamilyDetailActions({
   } | null>(null);
   const { showToast } = useToast();
   const archived = Boolean(guardian.archived_at);
+  const [archiveDialog, setArchiveDialog] = useState(false);
+  const activeMembers = students.filter(
+    (s) => s.guardian_id === guardian.id && !s.archived_at
+  );
 
   async function handleRotate() {
     setBusy(true);
@@ -81,6 +86,16 @@ export function FamilyDetailActions({
     router.refresh();
   }
 
+  /** Ask about the family's students first when it still has active ones. */
+  function requestArchive() {
+    closeDeleteDialog();
+    if (activeMembers.length > 0) {
+      setArchiveDialog(true);
+    } else {
+      handleArchive(true);
+    }
+  }
+
   function closeDeleteDialog() {
     setConfirmDelete(false);
     setDeleteError(null);
@@ -110,7 +125,7 @@ export function FamilyDetailActions({
           size="sm"
           variant="ghost"
           disabled={busy}
-          onClick={() => handleArchive(!archived)}
+          onClick={() => (archived ? handleArchive(false) : requestArchive())}
           title={
             archived
               ? "Show this family in your families list again"
@@ -137,6 +152,24 @@ export function FamilyDetailActions({
         />
       )}
 
+      {archiveDialog && (
+        <ArchiveFamilyDialog
+          guardian={guardian}
+          activeStudents={activeMembers}
+          onClose={() => setArchiveDialog(false)}
+          onArchived={(withStudents) => {
+            setArchiveDialog(false);
+            showToast(
+              withStudents
+                ? `${familyDisplayName(guardian)} and its students archived`
+                : `${familyDisplayName(guardian)} archived`,
+              "success"
+            );
+            router.refresh();
+          }}
+        />
+      )}
+
       {confirmDelete && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <Card className="max-w-sm w-full">
@@ -159,7 +192,7 @@ export function FamilyDetailActions({
                 Cancel
               </Button>
               {deleteError?.canArchive && !archived ? (
-                <Button size="sm" disabled={busy} onClick={() => handleArchive(true)}>
+                <Button size="sm" disabled={busy} onClick={requestArchive}>
                   {busy ? "Archiving..." : "Archive Instead"}
                 </Button>
               ) : (
