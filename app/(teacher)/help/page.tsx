@@ -152,6 +152,16 @@ export default function HelpPage() {
               slot. Useful for trials or occasional extras.
             </p>
           </div>
+          <div>
+            <h3 className="font-medium">Holidays and breaks</h3>
+            <p className="text-muted">
+              Add the dates under Studio → Holidays and closures. Weekly lessons on those
+              days come off the schedule, and families see the closure on their
+              portal. Lessons you booked by hand, moved, marked or invoiced stay
+              for you to sort out. Remove the closure and the weekly lessons
+              come back. Families aren&apos;t emailed about closures.
+            </p>
+          </div>
         </div>
       </Card>
 
@@ -238,6 +248,13 @@ export default function HelpPage() {
             needed.
           </p>
           <p className="text-muted">
+            Studio → For families has three extras, all off until you turn
+            them on: reminder emails the day before each lesson, requests to
+            move a lesson (you pick a new time or decline, and the family gets
+            an email), and a practice log where families record minutes away
+            from the app.
+          </p>
+          <p className="text-muted">
             Portal cancellations show in your notification bell, and optionally
             by email (Account settings → Notifications). Students never see the
             portal; practice links show only practice.
@@ -301,6 +318,11 @@ export default function HelpPage() {
             treat them as confidential; payment and AI keys are never included.
             Configure Stripe, payment instructions, or a payment QR code from
             Billing → Payment settings.
+          </p>
+          <p className="text-muted">
+            Delete account, at the bottom of Account settings, permanently
+            removes your account and everything in it. Export your data first
+            if you may need it.
           </p>
         </div>
       </Card>
