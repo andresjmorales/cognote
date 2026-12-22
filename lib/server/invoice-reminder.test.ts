@@ -27,6 +27,7 @@ const MANUAL_POLICY: StudioPolicy = {
   studio_name: "Studio",
   payment_provider: "manual",
   stripe_secret_key: null,
+  invoice_reminders_enabled_at: "2026-07-01T00:00:00Z",
 };
 
 const STRIPE_POLICY: StudioPolicy = {
@@ -236,12 +237,14 @@ describe("sendInvoiceReminder - paths that do not send", () => {
     expect(releases(calls)).toHaveLength(0);
   });
 
-  it("skips an invoice sent before reminders were enabled", async () => {
-    const enabledPolicy: StudioPolicy = {
+  it.each([
+    ["the studio never turned reminders on", null],
+    ["it was sent before reminders were enabled", "2026-09-01T00:00:00Z"],
+  ])("sends nothing when %s", async (_name, enabledAt) => {
+    vi.mocked(getPolicy).mockResolvedValue({
       ...MANUAL_POLICY,
-      invoice_reminders_enabled_at: "2026-09-01T00:00:00Z",
-    };
-    vi.mocked(getPolicy).mockResolvedValue(enabledPolicy);
+      invoice_reminders_enabled_at: enabledAt,
+    });
 
     const { client, calls } = stubSupabase({
       invoices: [

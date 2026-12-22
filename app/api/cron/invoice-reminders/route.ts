@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import type { StudioPolicy } from "@/lib/schedule";
 import { daysOverdue } from "@/lib/billing";
+import { fetchAllRows } from "@/lib/server/fetch-all";
 import { sendInvoiceReminder } from "@/lib/server/invoice-reminder";
 import { getPolicy } from "@/lib/server/scheduling";
 import { authorizeCron, cronOrigin } from "@/lib/server/cron";
@@ -9,8 +10,14 @@ import { authorizeCron, cronOrigin } from "@/lib/server/cron";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** Newest candidates processed per run; the response says when it was cut. */
+/** Most invoices processed per run; the response says when it was cut. */
 const CANDIDATE_LIMIT = 200;
+
+interface CandidateRow {
+  id: string;
+  teacher_id: string;
+  sent_at: string;
+}
 
 /**
  * Daily job: email the single reminder for invoices still unpaid past the
@@ -26,16 +33,20 @@ export async function GET(req: NextRequest) {
   const now = new Date();
   const origin = cronOrigin(req);
 
-  const { data: candidates, error } = await supabase
-    .from("invoices")
-    .select("id, teacher_id, sent_at, subtotal_cents, payments ( amount_cents )")
-    .eq("status", "sent")
-    .is("reminder_sent_at", null)
-    .not("sent_at", "is", null)
-    .order("sent_at")
-    .limit(CANDIDATE_LIMIT);
-
-  if (error) {
+  let unpaid: CandidateRow[];
+  try {
+    // Only studios that opted in. Reminders are opt-in, and unpaid invoices of
+    // every other studio would otherwise fill the per-run limit.
+    unpaid = await fetchAllRows<CandidateRow>(() =>
+      supabase
+        .from("invoices")
+        .select("id, teacher_id, sent_at, teachers!inner ( studio_policies!inner () )")
+        .eq("status", "sent")
+        .is("reminder_sent_at", null)
+        .not("sent_at", "is", null)
+        .not("teachers.studio_policies.invoice_reminders_enabled_at", "is", null)
+    );
+  } catch (error) {
     console.error("invoice-reminders load:", error);
     return NextResponse.json({ error: "Failed to load invoices" }, { status: 500 });
   }
@@ -44,32 +55,29 @@ export async function GET(req: NextRequest) {
   // and merges defaults, so the route never handles the raw row's ciphertext.
   // One read per teacher per run.
   const policyByTeacher = new Map<string, StudioPolicy>();
+  for (const teacherId of new Set(unpaid.map((i) => i.teacher_id))) {
+    policyByTeacher.set(teacherId, await getPolicy(supabase, teacherId));
+  }
+
+  const due = unpaid
+    .filter((invoice) => {
+      const policy = policyByTeacher.get(invoice.teacher_id)!;
+      const enabledAt = policy.invoice_reminders_enabled_at;
+      return (
+        enabledAt !== null &&
+        new Date(invoice.sent_at) >= new Date(enabledAt) &&
+        daysOverdue(invoice.sent_at, policy.payment_terms_days, now) >= 1
+      );
+    })
+    .sort((a, b) => a.sent_at.localeCompare(b.sent_at));
+  const candidates = due.slice(0, CANDIDATE_LIMIT);
 
   let sent = 0;
   let skipped = 0;
   const failures: { invoiceId: string; reason: string }[] = [];
 
-  for (const invoice of candidates ?? []) {
-    const teacherId = invoice.teacher_id as string;
-    const invoiceId = invoice.id as string;
-
+  for (const { id: invoiceId, teacher_id: teacherId } of candidates) {
     try {
-      let policy = policyByTeacher.get(teacherId);
-      if (!policy) {
-        policy = await getPolicy(supabase, teacherId);
-        policyByTeacher.set(teacherId, policy);
-      }
-
-      const lateDays = daysOverdue(
-        invoice.sent_at as string,
-        policy.payment_terms_days,
-        now
-      );
-      if (!Number.isFinite(lateDays) || lateDays < 1) {
-        skipped += 1;
-        continue;
-      }
-
       const result = await sendInvoiceReminder(supabase, {
         invoiceId,
         teacherId,
@@ -91,11 +99,10 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const candidateCount = candidates?.length ?? 0;
   return NextResponse.json({
-    candidates: candidateCount,
-    // A full page means there may be more waiting: observable, not silent.
-    truncated: candidateCount >= CANDIDATE_LIMIT,
+    candidates: candidates.length,
+    // Observable, not silent: the rest are picked up by the next run.
+    truncated: due.length > candidates.length,
     sent,
     skipped,
     failures,

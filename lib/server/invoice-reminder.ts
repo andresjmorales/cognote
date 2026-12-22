@@ -136,7 +136,7 @@ export async function sendInvoiceReminder(
   // null enabled_at means reminders are off entirely — release the claim so
   // another run can retry later if the studio turns reminders on.
   if (
-    policy.invoice_reminders_enabled_at &&
+    !policy.invoice_reminders_enabled_at ||
     new Date(invoice.sent_at as string) <
       new Date(policy.invoice_reminders_enabled_at)
   ) {
