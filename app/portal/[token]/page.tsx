@@ -16,6 +16,7 @@ import {
   formatLessonTime,
   formatLessonDate,
   formatShortDate,
+  lessonHasEnded,
   ATTENDANCE_LABELS,
   oneToOne,
   type SlotRow,
@@ -421,6 +422,12 @@ export default async function PortalPage({
   const nameById = new Map(students.map((s) => [s.id, s.name]));
   const calendarPath = `/api/portal/${token}/calendar`;
 
+  // Today's finished lessons drop off; a cancelled one stays until its time.
+  const upcomingLessons = lessons.filter((lesson) => {
+    const status = oneToOne(lesson.attendance)?.status;
+    return status !== "attended" && status !== "no_show" && !lessonHasEnded(lesson);
+  });
+
   return (
     <div className="min-h-screen bg-background">
       <header className="bg-surface border-b border-border">
@@ -703,12 +710,12 @@ export default async function PortalPage({
               Download Calendar Events
             </a>
           </div>
-          {lessons.length === 0 ? (
+          {upcomingLessons.length === 0 ? (
             <Card className="text-center text-muted">No lessons scheduled.</Card>
           ) : students.length > 1 ? (
             <div className="space-y-5">
               {students.map((student) => {
-                const studentLessons = lessons.filter(
+                const studentLessons = upcomingLessons.filter(
                   (lesson) => lesson.student_id === student.id
                 );
                 if (studentLessons.length === 0) return null;
@@ -734,7 +741,7 @@ export default async function PortalPage({
             </div>
           ) : (
             <div className="space-y-2">
-              {lessons.map((lesson) => (
+              {upcomingLessons.map((lesson) => (
                 <PortalLessonCard
                   key={lesson.id}
                   lesson={lesson}

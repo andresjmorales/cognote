@@ -5,7 +5,7 @@ import {
   type StudentCancelNoticeChoice,
 } from "@/lib/schedule";
 import { getPolicy } from "@/lib/server/scheduling";
-import { requestOrigin } from "@/lib/server/http";
+import { requestOrigin, readJsonObject } from "@/lib/server/http";
 import { emailFamilyTeacherCancel } from "@/lib/server/lesson-cancel-email";
 
 const VALID_STATUSES = ["attended", "teacher_cancel", "student_cancel", "no_show"];
@@ -35,7 +35,7 @@ export async function PUT(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
+  const body = await readJsonObject(req);
 
   // Cancellations need the studio policy (notice window, family email); load
   // it alongside the ownership check instead of after it.

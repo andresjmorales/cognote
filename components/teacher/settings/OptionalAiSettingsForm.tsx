@@ -93,7 +93,7 @@ export function OptionalAiSettingsForm({
 
         {provider !== "none" && (
           <div className="space-y-2">
-            <label className="block text-xs font-medium text-muted">
+            <label htmlFor="ai-api-key" className="block text-xs font-medium text-muted">
               API key
               {aiStatus.configured && (
                 <span className="ml-2 font-normal">
@@ -102,6 +102,7 @@ export function OptionalAiSettingsForm({
               )}
             </label>
             <input
+              id="ai-api-key"
               type="password"
               autoComplete="off"
               placeholder={

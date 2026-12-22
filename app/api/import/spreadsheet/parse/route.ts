@@ -6,6 +6,7 @@ import {
   suggestColumnMapping,
   type ColumnMapping,
 } from "@/lib/spreadsheet-import";
+import { readJsonObject } from "@/lib/server/http";
 
 const MAX_BYTES = 2 * 1024 * 1024;
 
@@ -77,7 +78,7 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = (await req.json()) as {
+  const body = (await readJsonObject(req)) as {
     rows?: Record<string, string>[];
     mapping?: ColumnMapping;
   };

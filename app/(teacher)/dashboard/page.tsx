@@ -21,6 +21,7 @@ import {
   toLocalDateString,
   formatLessonTime,
   formatLessonDate,
+  lessonHasEnded,
   oneToOne,
   type SlotRow,
 } from "@/lib/schedule";
@@ -211,8 +212,8 @@ export default async function DashboardPage() {
     0
   );
   const nextLessons = upcomingLessons.filter((lesson) => {
-    const status = oneToOne(lesson.attendance)?.status;
-    return status !== "teacher_cancel" && status !== "student_cancel";
+    // Marked lessons are done or cancelled; unmarked ones count until they end.
+    return !oneToOne(lesson.attendance)?.status && !lessonHasEnded(lesson);
   });
   const nextLesson = nextLessons[0] ?? null;
   const nextByStudent = new Map<string, LessonRow>();
@@ -243,7 +244,7 @@ export default async function DashboardPage() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div>
           <h1 className="text-2xl font-bold">
             {dashboardTitle === "Dashboard"
@@ -254,7 +255,7 @@ export default async function DashboardPage() {
             Today&apos;s teaching snapshot, recent practice, and quick follow-ups.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex shrink-0 gap-2">
           <Link href="/lessons/new">
             <Button size="sm">New Lesson</Button>
           </Link>
@@ -287,7 +288,7 @@ export default async function DashboardPage() {
           <div className="flex items-end gap-3 mt-1">
             <div className="text-3xl font-bold">{sessionsThisWeek.length}</div>
             {weeklyAccuracy !== null && (
-              <div className="text-sm text-success font-medium pb-1">
+              <div className="text-sm text-success-strong font-medium pb-1">
                 {weeklyAccuracy}% avg
               </div>
             )}
@@ -473,9 +474,9 @@ export default async function DashboardPage() {
                       <span
                         className={
                           pct >= 80
-                            ? "text-success font-medium"
+                            ? "text-success-strong font-medium"
                             : pct >= 50
-                              ? "text-warning font-medium"
+                              ? "text-accent-strong font-medium"
                               : "text-error font-medium"
                         }
                       >

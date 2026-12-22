@@ -17,6 +17,7 @@ import {
   resolveStudentCancelNoticeAt,
   DEFAULT_POLICY,
   type SlotRow,
+  lessonHasEnded,
 } from "@/lib/schedule";
 
 // America/Chicago in 2026: CST (UTC-6) until March 8, CDT (UTC-5) until Nov 1.
@@ -303,5 +304,17 @@ describe("oneToOne", () => {
     expect(oneToOne([])).toBeNull();
     expect(oneToOne(null)).toBeNull();
     expect(oneToOne(undefined)).toBeNull();
+  });
+});
+
+describe("lessonHasEnded", () => {
+  const lesson = { starts_at: "2026-03-02T22:00:00Z", duration_minutes: 30 };
+
+  it("keeps a lesson that is still going on", () => {
+    expect(lessonHasEnded(lesson, new Date("2026-03-02T22:29:59Z"))).toBe(false);
+  });
+
+  it("treats the lesson as over once its last minute passes", () => {
+    expect(lessonHasEnded(lesson, new Date("2026-03-02T22:30:00Z"))).toBe(true);
   });
 });

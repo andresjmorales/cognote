@@ -200,7 +200,7 @@ export function AccountSettings({
                 />
               </div>
               {nameMessage && (
-                <p className={`text-sm ${nameMessage.type === "success" ? "text-success" : "text-error"}`}>
+                <p className={`text-sm ${nameMessage.type === "success" ? "text-success-strong" : "text-error"}`}>
                   {nameMessage.text}
                 </p>
               )}
@@ -254,7 +254,7 @@ export function AccountSettings({
                   </p>
                 </div>
                 {emailMessage && (
-                  <p className={`text-sm ${emailMessage.type === "success" ? "text-success" : "text-error"}`}>
+                  <p className={`text-sm ${emailMessage.type === "success" ? "text-success-strong" : "text-error"}`}>
                     {emailMessage.text}
                   </p>
                 )}
@@ -342,7 +342,7 @@ export function AccountSettings({
               />
             </div>
             {pwMessage && (
-              <p className={`text-sm ${pwMessage.type === "success" ? "text-success" : "text-error"}`}>
+              <p className={`text-sm ${pwMessage.type === "success" ? "text-success-strong" : "text-error"}`}>
                 {pwMessage.text}
               </p>
             )}

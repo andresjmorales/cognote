@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { getPolicy } from "@/lib/server/scheduling";
 import { toLocalDateString } from "@/lib/schedule";
+import { readJsonObject } from "@/lib/server/http";
 
 /**
  * Record a round of skill ratings for a student. Assessments are appended,
@@ -33,7 +34,7 @@ export async function POST(
     return NextResponse.json({ error: "Student not found" }, { status: 404 });
   }
 
-  const body = await req.json();
+  const body = await readJsonObject(req);
   const ratings: unknown = body.ratings;
   if (!Array.isArray(ratings) || ratings.length === 0) {
     return NextResponse.json({ error: "ratings required" }, { status: 400 });

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { getPolicy } from "@/lib/server/scheduling";
 import { suggestMappingWithAi } from "@/lib/ai/provider";
+import { readJsonObject } from "@/lib/server/http";
 
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = (await req.json()) as {
+  const body = (await readJsonObject(req)) as {
     headers?: string[];
     sampleRows?: Record<string, string>[];
   };

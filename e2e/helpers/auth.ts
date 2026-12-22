@@ -29,8 +29,8 @@ export const SEED = {
 
 export async function signInAsTeacher(page: Page) {
   await page.goto("/login");
-  await page.getByPlaceholder("Email").fill(SEED_TEACHER.email);
-  await page.getByPlaceholder("Password").fill(SEED_TEACHER.password);
+  await page.getByLabel("Email").fill(SEED_TEACHER.email);
+  await page.getByLabel("Password").fill(SEED_TEACHER.password);
   await page.getByRole("button", { name: "Sign In" }).click();
 
   // Fail fast with the on-page error (empty "{}" often means Auth/Kong 502

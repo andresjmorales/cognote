@@ -10,14 +10,14 @@ import {
   type FamilyContact,
 } from "@/lib/guardians";
 import { getPolicy } from "@/lib/server/scheduling";
-import { requestOrigin } from "@/lib/server/http";
+import { requestOrigin, readJsonObject } from "@/lib/server/http";
 
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id: planId } = await params;
-  const { studentId, notifyFamily } = await req.json();
+  const { studentId, notifyFamily } = await readJsonObject(req);
 
   if (!studentId) {
     return NextResponse.json({ error: "studentId required" }, { status: 400 });

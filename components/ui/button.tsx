@@ -16,11 +16,11 @@ const variantClasses: Record<Variant, string> = {
   ghost:
     "bg-transparent text-foreground hover:bg-surface-dim focus:ring-primary/20",
   success:
-    "bg-success text-white hover:bg-success/90 focus:ring-success/40",
+    "bg-success text-success-contrast hover:bg-success/90 focus:ring-success/40",
   successLight:
-    "bg-[#8ed491] text-white hover:bg-[#7cc880] focus:ring-success/40",
+    "bg-[#8ed491] text-success-contrast hover:bg-[#7cc880] focus:ring-success/40",
   warning:
-    "bg-warning text-foreground hover:bg-warning/90 focus:ring-warning/40",
+    "bg-warning text-warning-contrast hover:bg-warning/90 focus:ring-warning/40",
   error:
     "bg-error text-error-contrast hover:bg-error/90 focus:ring-error/40",
 };

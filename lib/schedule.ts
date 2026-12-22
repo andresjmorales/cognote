@@ -430,6 +430,15 @@ function partsOf(
   return Object.fromEntries(parts.map((p) => [p.type, p.value]));
 }
 
+/** Whether a lesson's time has passed. One in progress has not ended. */
+export function lessonHasEnded(
+  lesson: { starts_at: string; duration_minutes?: number | null },
+  now: Date = new Date()
+): boolean {
+  const minutes = lesson.duration_minutes ?? 0;
+  return new Date(lesson.starts_at).getTime() + minutes * 60_000 <= now.getTime();
+}
+
 /** e.g. "4:00 PM" */
 export function formatLessonTime(startsAt: string, timeZone: string): string {
   const p = partsOf(new Date(startsAt), timeZone, {

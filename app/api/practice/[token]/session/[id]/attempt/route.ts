@@ -56,7 +56,7 @@ export async function POST(
   const { data: session } = await supabase
     .from("practice_sessions")
     .select(
-      "id, total_correct, total_incorrect, total_questions, student_plans!inner ( token, unassigned_at )"
+      "id, student_plans!inner ( token, unassigned_at )"
     )
     .eq("id", sessionId)
     .single();
@@ -90,14 +90,11 @@ export async function POST(
     return NextResponse.json({ error: "Failed to record attempt" }, { status: 500 });
   }
 
-  await supabase
-    .from("practice_sessions")
-    .update({
-      total_correct: session.total_correct + (isCorrect ? 1 : 0),
-      total_incorrect: session.total_incorrect + (isCorrect ? 0 : 1),
-      total_questions: session.total_questions + 1,
-    })
-    .eq("id", sessionId);
+  const { error: totalsError } = await supabase.rpc("add_practice_answer", {
+    p_session_id: sessionId,
+    p_correct: isCorrect,
+  });
+  if (totalsError) console.error("Failed to update practice totals:", totalsError);
 
   return NextResponse.json({ ok: true });
 }

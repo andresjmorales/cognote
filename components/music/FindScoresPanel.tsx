@@ -154,6 +154,7 @@ export function FindScoresPanel() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Composer or title…"
+            aria-label="Composer or title"
             autoFocus
           />
           <Button type="submit" size="sm" disabled={busy}>
@@ -183,24 +184,24 @@ export function FindScoresPanel() {
             />
             Importable only
           </label>
-          <div>
-            <label className="block text-[11px] text-muted mb-0.5">Instrument</label>
+          <label className="block">
+            <span className="block text-[11px] text-muted mb-0.5">Instrument</span>
             <input
               className={`${fieldClass} w-36`}
               value={instrument}
               onChange={(e) => setInstrument(e.target.value)}
               placeholder="piano, voice…"
             />
-          </div>
-          <div>
-            <label className="block text-[11px] text-muted mb-0.5">Style / period</label>
+          </label>
+          <label className="block">
+            <span className="block text-[11px] text-muted mb-0.5">Style / period</span>
             <input
               className={`${fieldClass} w-36`}
               value={style}
               onChange={(e) => setStyle(e.target.value)}
               placeholder="Romantic…"
             />
-          </div>
+          </label>
         </div>
       </form>
 
@@ -234,7 +235,7 @@ export function FindScoresPanel() {
                   <SourceBadge source={r.source} />
                   <LicenseBadge code={r.license_code} />
                   {r.import_allowed ? (
-                    <span className="inline-flex items-center rounded-md bg-success/15 px-1.5 py-0.5 text-[11px] font-medium text-success">
+                    <span className="inline-flex items-center rounded-md bg-success/15 px-1.5 py-0.5 text-[11px] font-medium text-success-strong">
                       Can add
                     </span>
                   ) : (

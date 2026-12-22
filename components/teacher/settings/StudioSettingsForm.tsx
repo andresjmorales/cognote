@@ -252,6 +252,7 @@ export function StudioSettingsForm({ policy }: { policy: StudioPolicy }) {
               max={240}
               step={5}
               placeholder="Custom"
+              aria-label="Custom lesson length in minutes"
               value={customBlock}
               onChange={(e) => setCustomBlock(e.target.value)}
               onKeyDown={(e) => {

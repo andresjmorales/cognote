@@ -729,7 +729,7 @@ export function WeekView({
                     href={`/events/${event.id}`}
                     className="block w-full text-left rounded-lg border border-accent/50 bg-accent/10 hover:border-accent transition-colors p-2"
                   >
-                    <div className="text-xs font-semibold uppercase tracking-wide text-accent">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-accent-strong">
                       Event
                     </div>
                     <div className="text-xs font-semibold truncate">{event.title}</div>
@@ -794,7 +794,7 @@ export function WeekView({
                           onClick={() =>
                             void markAttendance(lesson, "attended")
                           }
-                          className="flex h-11 w-11 shrink-0 items-center justify-center self-center rounded-lg border border-success/40 bg-success/10 text-success transition-colors hover:bg-success/20"
+                          className="flex h-11 w-11 shrink-0 items-center justify-center self-center rounded-lg border border-success/40 bg-success/10 text-success-strong transition-colors hover:bg-success/20"
                         >
                           <span className="sr-only">Mark attended</span>
                           <AgendaCheckIcon />

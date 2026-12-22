@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { validateEventEndAfterStart } from "@/lib/events";
 import type { RsvpStatus } from "@/lib/supabase/types";
+import { readJsonObject } from "@/lib/server/http";
 
 type EventCounts = {
   studentCount: number;
@@ -73,7 +74,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
+  const body = await readJsonObject(req);
   const title = typeof body.title === "string" ? body.title.trim() : "";
   if (!title) {
     return NextResponse.json({ error: "Title is required" }, { status: 400 });

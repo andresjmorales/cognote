@@ -276,7 +276,7 @@ export function QuizShell({
       )}
 
       <div className="flex justify-between items-center text-sm mb-3">
-        <span className="text-success font-semibold">✓ {correctCount}</span>
+        <span className="text-success-strong font-semibold">✓ {correctCount}</span>
         <span className="text-error font-semibold">✗ {incorrectCount}</span>
       </div>
 

@@ -301,7 +301,7 @@ export function InvoiceStatusBadge({
     draft: "bg-surface-dim text-muted",
     sent: "bg-primary/10 text-primary",
     partial: "bg-warning/25 text-foreground",
-    paid: "bg-success/15 text-success",
+    paid: "bg-success/15 text-success-strong",
     void: "bg-surface-dim text-error line-through",
   };
   const partial = partiallyPaid && status === "sent";

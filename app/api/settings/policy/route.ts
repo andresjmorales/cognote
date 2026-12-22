@@ -12,6 +12,7 @@ import {
 import type { AiProviderId } from "@/lib/ai/provider";
 import { isNamingSystem } from "@/lib/symbols";
 import { isValidPaymentQrDataUrl } from "@/lib/payment-qr";
+import { readJsonObject } from "@/lib/server/http";
 
 /**
  * Must match the CHECK constraint on studio_policies.bcc_email. The allowed
@@ -82,7 +83,7 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
+  const body = await readJsonObject(req);
 
   if (body.timezone) {
     const { isValidTimezone } = await import("@/lib/timezones");

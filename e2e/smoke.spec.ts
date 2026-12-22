@@ -30,7 +30,7 @@ test.describe("CogNote core user flows", () => {
     await page.goto("/students");
 
     const name = `E2E Student ${Date.now()}`;
-    await page.getByPlaceholder("Student name").fill(name);
+    await page.getByLabel("Student name").fill(name);
     await page.getByRole("button", { name: "Add Student" }).click();
 
     await expect(studentListLink(page, name)).toBeVisible();
@@ -49,7 +49,7 @@ test.describe("CogNote core user flows", () => {
     // Practice-only student (no family email) → assign falls back to copy/share.
     await page.goto("/students");
     const name = `E2E Assign ${Date.now()}`;
-    await page.getByPlaceholder("Student name").fill(name);
+    await page.getByLabel("Student name").fill(name);
     await page.getByRole("button", { name: "Add Student" }).click();
     await studentListLink(page, name).click();
 

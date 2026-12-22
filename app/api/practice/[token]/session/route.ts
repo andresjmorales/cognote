@@ -4,6 +4,7 @@ import {
   rejectIfTokenLookupsBlocked,
   recordTokenLookupFailure,
 } from "@/lib/server/token-guard";
+import { readJsonObject } from "@/lib/server/http";
 
 export async function POST(
   req: NextRequest,
@@ -14,7 +15,7 @@ export async function POST(
   const blocked = rejectIfTokenLookupsBlocked(req);
   if (blocked) return blocked;
 
-  const body = await req.json();
+  const body = await readJsonObject(req);
   const mode = body.mode as "lesson" | "free_practice" | "flashcard";
 
   if (!["lesson", "free_practice", "flashcard"].includes(mode)) {

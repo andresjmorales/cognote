@@ -15,8 +15,9 @@ import { Card } from "@/components/ui/card";
 
 type Mode = "signin" | "signup" | "waitlist" | "forgot";
 
+const labelClass = "flex flex-col gap-1.5 text-sm font-medium";
 const inputClass =
-  "w-full px-4 py-2.5 rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40";
+  "w-full px-4 py-2.5 rounded-lg border border-border bg-background text-foreground font-normal focus:outline-none focus:ring-2 focus:ring-primary/40";
 
 export function LoginForm({
   betaRequired,
@@ -175,33 +176,39 @@ export function LoginForm({
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           {mode === "signup" && (
-            <input
-              type="text"
-              placeholder="Your name"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              className={inputClass}
-              required
-            />
+            <label className={labelClass}>
+              Your name
+              <input
+                type="text"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className={inputClass}
+                required
+              />
+            </label>
           )}
-          <input
-            type="email"
-            placeholder="Email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className={inputClass}
-            required
-          />
-          {mode !== "waitlist" && mode !== "forgot" && (
+          <label className={labelClass}>
+            Email
             <input
-              type="password"
-              placeholder="Password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
               className={inputClass}
               required
-              minLength={6}
             />
+          </label>
+          {mode !== "waitlist" && mode !== "forgot" && (
+            <label className={labelClass}>
+              Password
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className={inputClass}
+                required
+                minLength={6}
+              />
+            </label>
           )}
           {mode === "signin" && (
             <p className="text-xs text-right -mt-2">
@@ -222,14 +229,16 @@ export function LoginForm({
           )}
           {mode === "signup" && betaRequired && (
             <div>
-              <input
-                type="text"
-                placeholder="Beta access code"
-                value={accessCode}
-                onChange={(e) => setAccessCode(e.target.value)}
-                className={inputClass}
-                required
-              />
+              <label className={labelClass}>
+                Beta access code
+                <input
+                  type="text"
+                  value={accessCode}
+                  onChange={(e) => setAccessCode(e.target.value)}
+                  className={inputClass}
+                  required
+                />
+              </label>
               <p className="text-xs text-muted mt-1.5">
                 No code?{" "}
                 <button

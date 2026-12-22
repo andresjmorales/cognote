@@ -7,6 +7,7 @@ import {
   type NormalizedImportRow,
 } from "@/lib/spreadsheet-import";
 import { insertGuardian } from "@/lib/server/families";
+import { readJsonObject } from "@/lib/server/http";
 
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
@@ -16,7 +17,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = (await req.json()) as {
+  const body = (await readJsonObject(req)) as {
     rows?: Record<string, string>[];
     mapping?: ColumnMapping;
   };

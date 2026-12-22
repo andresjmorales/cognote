@@ -1,6 +1,18 @@
 import type { NextRequest } from "next/server";
 
 /**
+ * The request's JSON object, or an empty one when the body is missing,
+ * malformed or not an object. Each route's own checks then answer 400 for the
+ * fields it needs, instead of the parse error surfacing as a 500.
+ */
+// Fields are validated by the caller, as with req.json() itself.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function readJsonObject(req: Request): Promise<Record<string, any>> {
+  const body: unknown = await req.json().catch(() => null);
+  return body !== null && typeof body === "object" && !Array.isArray(body) ? body : {};
+}
+
+/**
  * Read an env value through an alias so Next's build-time inlining of literal
  * `process.env.NEXT_PUBLIC_*` expressions does not apply: the container sets
  * NEXT_PUBLIC_SITE_URL at RUNTIME, without a rebuild. Same pattern as

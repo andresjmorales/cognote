@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { fetchAllRows } from "@/lib/server/fetch-all";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { Card } from "@/components/ui/card";
 import { CopyLinkClient } from "@/components/teacher/CopyLinkClient";
@@ -108,7 +109,7 @@ export default async function StudentDetailPage({
     { data: attendedLessonsData },
     { data: lessonNoteRows },
     policy,
-    { data: attempts },
+    attempts,
     streakSummary,
     creditPackages,
     { data: activeSlot },
@@ -176,12 +177,14 @@ export default async function StudentDetailPage({
     policyPending,
     // Every attempt in this student's practice sessions, filtered through the
     // join rather than by a list of session ids from the query above.
-    supabase
-      .from("note_attempts")
-      .select(
-        "note_displayed, is_correct, practice_sessions!inner ( student_plans!inner () )"
-      )
-      .eq("practice_sessions.student_plans.student_id", id),
+    fetchAllRows<NoteAttemptRow & { id: string }>(() =>
+      supabase
+        .from("note_attempts")
+        .select(
+          "id, note_displayed, is_correct, practice_sessions!inner ( student_plans!inner () )"
+        )
+        .eq("practice_sessions.student_plans.student_id", id)
+    ),
     loadStudentStreakSummary(supabase, id, policyPending),
     loadCreditBalances(supabase, user.id, policyPending, [id]),
     supabase
@@ -270,7 +273,7 @@ export default async function StudentDetailPage({
     totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : null;
 
   const noteStats: Record<string, { correct: number; total: number }> = {};
-  ((attempts ?? []) as NoteAttemptRow[]).forEach((a) => {
+  attempts.forEach((a) => {
     if (!noteStats[a.note_displayed]) {
       noteStats[a.note_displayed] = { correct: 0, total: 0 };
     }
@@ -458,7 +461,7 @@ export default async function StudentDetailPage({
               <div className="grid grid-cols-2 gap-3 mb-3">
                 <div className="rounded-lg bg-surface-dim/60 p-3">
                   <div className="text-xs text-muted">Attended</div>
-                  <div className="text-xl font-bold text-success">
+                  <div className="text-xl font-bold text-success-strong">
                     {attendanceCounts.attended ?? 0}
                     <span className="text-sm font-normal text-muted">
                       {" "}

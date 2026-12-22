@@ -134,7 +134,7 @@ export default async function PlanDetailPage({
           <h1 className="text-2xl font-bold">{plan.name}</h1>
           <div className="flex flex-wrap items-center gap-2 mt-1">
             <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-              isSymbolPlan ? "bg-accent/20 text-accent" : isKeySigPlan ? "bg-primary/10 text-primary" : "bg-primary/10 text-primary"
+              isSymbolPlan ? "bg-accent/20 text-accent-strong" : isKeySigPlan ? "bg-primary/10 text-primary" : "bg-primary/10 text-primary"
             }`}>
               {isSymbolPlan ? "Symbols & Concepts" : isKeySigPlan ? "Key Signature Identification" : "Note Identification"}
             </span>
@@ -227,7 +227,7 @@ export default async function PlanDetailPage({
                     {items.map((sym) => (
                       <span
                         key={sym.id}
-                        className="px-2.5 py-1 bg-accent/10 text-accent rounded-lg text-sm font-medium"
+                        className="px-2.5 py-1 bg-accent/10 text-accent-strong rounded-lg text-sm font-medium"
                         title={sym.definition}
                       >
                         {symbolTerm(sym, policy.note_naming_system)}
