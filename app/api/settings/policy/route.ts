@@ -345,6 +345,18 @@ export async function PUT(req: NextRequest) {
     ...(body.streakCountFlashcards !== undefined && {
       streak_count_flashcards: Boolean(body.streakCountFlashcards),
     }),
+    ...(body.streakCountPracticeLog !== undefined && {
+      streak_count_practice_log: Boolean(body.streakCountPracticeLog),
+    }),
+    ...(body.lessonRemindersEnabled !== undefined && {
+      lesson_reminders_enabled: Boolean(body.lessonRemindersEnabled),
+    }),
+    ...(body.rescheduleRequestsEnabled !== undefined && {
+      reschedule_requests_enabled: Boolean(body.rescheduleRequestsEnabled),
+    }),
+    ...(body.practiceLogEnabled !== undefined && {
+      practice_log_enabled: Boolean(body.practiceLogEnabled),
+    }),
   };
 
   // Stripe keys: only overwrite when a new value is pasted, or explicitly

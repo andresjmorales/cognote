@@ -7,6 +7,7 @@ import {
   computeLongestStreak,
   mergePracticeDays,
   practiceDaysFromFlashcards,
+  practiceDaysFromLog,
   practiceDaysFromSessions,
   type StreakBadge,
   type StreakSettings,
@@ -29,6 +30,8 @@ function settingsFromPolicy(policy: StudioPolicy): StreakSettings {
     countQuiz: policy.streak_count_quiz,
     countFreePractice: policy.streak_count_free_practice,
     countFlashcards: policy.streak_count_flashcards,
+    countPracticeLog:
+      policy.practice_log_enabled && policy.streak_count_practice_log,
   };
 }
 
@@ -48,7 +51,7 @@ export async function loadStudentStreakSummary(
     return null;
   }
 
-  const [{ data: plans }, policy] = await Promise.all([
+  const [{ data: plans }, policy, { data: logged }] = await Promise.all([
     supabase
       .from("student_plans")
       .select(
@@ -60,6 +63,11 @@ export async function loadStudentStreakSummary(
       )
       .eq("student_id", studentId),
     policyOrPending,
+    supabase
+      .from("practice_logs")
+      .select("practiced_on")
+      .eq("student_id", studentId)
+      .order("practiced_on", { ascending: false }),
   ]);
   if (!policy.streaks_enabled) return null;
 
@@ -88,7 +96,8 @@ export async function loadStudentStreakSummary(
 
   const dayKeys = mergePracticeDays(
     practiceDaysFromSessions(sessions, settings, timeZone),
-    practiceDaysFromFlashcards(flashUpdates, settings, timeZone)
+    practiceDaysFromFlashcards(flashUpdates, settings, timeZone),
+    practiceDaysFromLog((logged ?? []) as { practiced_on: string }[], settings)
   );
 
   const todayLocalKey = toLocalDateString(new Date(), timeZone);

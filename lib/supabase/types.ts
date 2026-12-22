@@ -215,6 +215,10 @@ export interface Database {
           streak_count_quiz: boolean;
           streak_count_free_practice: boolean;
           streak_count_flashcards: boolean;
+          lesson_reminders_enabled: boolean;
+          reschedule_requests_enabled: boolean;
+          practice_log_enabled: boolean;
+          streak_count_practice_log: boolean;
           updated_at: string;
         };
         Insert: {
@@ -263,6 +267,10 @@ export interface Database {
           streak_count_quiz?: boolean;
           streak_count_free_practice?: boolean;
           streak_count_flashcards?: boolean;
+          lesson_reminders_enabled?: boolean;
+          reschedule_requests_enabled?: boolean;
+          practice_log_enabled?: boolean;
+          streak_count_practice_log?: boolean;
         };
         Update: {
           studio_name?: string;
@@ -309,6 +317,10 @@ export interface Database {
           streak_count_quiz?: boolean;
           streak_count_free_practice?: boolean;
           streak_count_flashcards?: boolean;
+          lesson_reminders_enabled?: boolean;
+          reschedule_requests_enabled?: boolean;
+          practice_log_enabled?: boolean;
+          streak_count_practice_log?: boolean;
         };
       };
       lesson_slots: {
@@ -519,6 +531,7 @@ export interface Database {
           makeup_for: string | null;
           is_home_visit: boolean;
           rescheduled_from_date: string | null;
+          reminder_sent_for: string | null;
           created_at: string;
         };
         Insert: {
@@ -532,6 +545,7 @@ export interface Database {
           makeup_for?: string | null;
           is_home_visit?: boolean;
           rescheduled_from_date?: string | null;
+          reminder_sent_for?: string | null;
         };
         Update: {
           lesson_date?: string;
@@ -540,6 +554,7 @@ export interface Database {
           makeup_for?: string | null;
           is_home_visit?: boolean;
           rescheduled_from_date?: string | null;
+          reminder_sent_for?: string | null;
         };
       };
       attendance: {

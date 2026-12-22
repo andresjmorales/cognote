@@ -5,6 +5,10 @@
       "schedule": "0 14 * * *"
     },
     {
+      "path": "/api/cron/lesson-reminders",
+      "schedule": "30 14 * * *"
+    },
+    {
       "path": "/api/cron/invoice-drafts",
       "schedule": "0 15 * * *"
     },

@@ -38,6 +38,9 @@ export type StudioDataExport = {
     credit_packages?: Record<string, unknown>[];
     credit_redemptions?: Record<string, unknown>[];
     studio_documents?: Record<string, unknown>[];
+    studio_closures?: Record<string, unknown>[];
+    reschedule_requests?: Record<string, unknown>[];
+    practice_logs?: Record<string, unknown>[];
   };
 };
 
@@ -92,6 +95,9 @@ const OWNED_TABLES = [
   "credit_packages",
   "credit_redemptions",
   "studio_documents",
+  "studio_closures",
+  "reschedule_requests",
+  "practice_logs",
 ] as const;
 
 /**
@@ -289,6 +295,18 @@ export async function importStudioExport(
     {
       name: "credit_redemptions",
       rows: withTeacherId(t.credit_redemptions ?? [], teacherId),
+    },
+    {
+      name: "studio_closures",
+      rows: withTeacherId(t.studio_closures ?? [], teacherId),
+    },
+    {
+      name: "reschedule_requests",
+      rows: withTeacherId(t.reschedule_requests ?? [], teacherId),
+    },
+    {
+      name: "practice_logs",
+      rows: withTeacherId(t.practice_logs ?? [], teacherId),
     },
     // An export has no files in it, so a document is only worth restoring to
     // the account whose storage still holds its file.

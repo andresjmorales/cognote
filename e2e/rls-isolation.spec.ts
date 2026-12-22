@@ -72,6 +72,9 @@ test.describe("RLS tenant isolation", () => {
       "lessons",
       "invoices",
       "studio_policies",
+      "studio_closures",
+      "reschedule_requests",
+      "practice_logs",
     ]) {
       const { data, error } = await teacherB.from(table).select("*").limit(5);
       expect(error, `${table}: unexpected error`).toBeNull();
@@ -85,6 +88,34 @@ test.describe("RLS tenant isolation", () => {
       .maybeSingle();
     expect(byId.error).toBeNull();
     expect(byId.data).toBeNull();
+  });
+
+  test("another teacher cannot add rows to the seed studio", async () => {
+    const closure = await teacherB.from("studio_closures").insert({
+      teacher_id: SEED_TEACHER_ID,
+      title: "Hacked",
+      start_date: "2000-01-01",
+      end_date: "2000-01-01",
+    });
+    expect(closure.error).not.toBeNull();
+    const logged = await teacherB.from("practice_logs").insert({
+      teacher_id: SEED_TEACHER_ID,
+      student_id: studentIdOfA,
+      practiced_on: "2000-01-01",
+      minutes: 1,
+    });
+    expect(logged.error).not.toBeNull();
+  });
+
+  test("no signed-in teacher can use the server-only parts", async () => {
+    expect((await teacherA.from("error_reports").select("*")).error).not.toBeNull();
+    for (const [name, args] of [
+      ["delete_studio", { p_teacher_id: SEED_TEACHER_ID }],
+      ["claim_lesson_reminders", { p_lesson_ids: [] }],
+    ] as const) {
+      const { error } = await teacherB.rpc(name, args);
+      expect(error, `${name} must be refused`).not.toBeNull();
+    }
   });
 
   test("another teacher cannot write the seed studio's rows", async () => {

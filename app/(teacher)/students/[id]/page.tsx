@@ -28,7 +28,8 @@ import { loadCreditBalances } from "@/lib/server/credits";
 import { familyDisplayName } from "@/lib/guardians";
 import { isActiveStudentPlan } from "@/lib/student-plans";
 import { formatLabel, isActiveSheetMusicAssignment } from "@/lib/sheet-music";
-import { oneToOne } from "@/lib/schedule";
+import { addDays, oneToOne, toLocalDateString } from "@/lib/schedule";
+import { StudentPracticeLogCard } from "@/components/teacher/StudentPracticeLogCard";
 import type { MusicFormat } from "@/lib/supabase/types";
 
 interface StudentPlanSessionRow {
@@ -113,6 +114,7 @@ export default async function StudentDetailPage({
     streakSummary,
     creditPackages,
     { data: activeSlot },
+    { data: practiceLog },
   ] = await Promise.all([
     supabase
       .from("students")
@@ -195,6 +197,13 @@ export default async function StudentDetailPage({
       .order("start_date", { ascending: false })
       .limit(1)
       .maybeSingle(),
+    supabase
+      .from("practice_logs")
+      .select("id, practiced_on, minutes, note")
+      .eq("student_id", id)
+      .gte("practiced_on", addDays(new Date().toISOString().slice(0, 10), -28))
+      .order("practiced_on", { ascending: false })
+      .order("created_at", { ascending: false }),
   ]);
 
   if (!student) notFound();
@@ -437,6 +446,13 @@ export default async function StudentDetailPage({
       </div>
 
       <StudentStreakCard summary={streakSummary} />
+
+      {policy.practice_log_enabled && (
+        <StudentPracticeLogCard
+          entries={practiceLog ?? []}
+          today={toLocalDateString(new Date(), policy.timezone)}
+        />
+      )}
 
       {/* Progress: skills + attendance */}
       <h2 className="text-lg font-semibold mb-3">Progress</h2>

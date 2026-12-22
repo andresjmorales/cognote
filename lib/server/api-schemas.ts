@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
+import { isDateString } from "@/lib/schedule";
 
 /**
  * Zod schemas for the highest-traffic mutation routes. Unknown fields are
@@ -198,4 +199,41 @@ export const creditPackageCreateSchema = z.object({
 
 export const creditPackageUpdateSchema = z.object({
   expiresOn: z.union([dateString, z.literal(""), z.null()]),
+});
+
+// ── Studio closures ─────────────────────────────────────────────────────────
+
+const calendarDate = z
+  .string()
+  .refine(isDateString, "Expected a real YYYY-MM-DD date");
+
+export const closureCreateSchema = z
+  .object({
+    title: z.string().trim().max(120).optional(),
+    startDate: calendarDate,
+    /** Omitted for a single day. */
+    endDate: calendarDate.optional(),
+  })
+  .refine((c) => !c.endDate || c.endDate >= c.startDate, {
+    path: ["endDate"],
+    message: "The last day can't be before the first",
+  });
+
+// ── Requests to move a lesson ───────────────────────────────────────────────
+
+export const moveRequestCreateSchema = z.object({
+  message: z.string().trim().min(1, "Say which times would work").max(1000),
+});
+
+export const moveRequestDeclineSchema = z.object({
+  reply: z.string().trim().max(1000).optional(),
+});
+
+// ── Practice log ────────────────────────────────────────────────────────────
+
+export const practiceLogCreateSchema = z.object({
+  studentId: z.guid(),
+  date: calendarDate,
+  minutes: z.number().int().min(1).max(600),
+  note: z.string().trim().max(500).optional(),
 });

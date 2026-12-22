@@ -17,6 +17,7 @@ const allOn: StreakSettings = {
   countQuiz: true,
   countFreePractice: true,
   countFlashcards: true,
+  countPracticeLog: true,
 };
 
 describe("localDateKey", () => {

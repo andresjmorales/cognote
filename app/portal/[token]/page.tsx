@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { createServiceClient } from "@/lib/supabase/server";
 import {
+  fetchClosures,
   fetchOccurrenceKeys,
   fetchRescheduledFrom,
   getPolicy,
@@ -38,6 +39,10 @@ import {
 } from "@/lib/server/credits";
 import { isValidPaymentQrDataUrl } from "@/lib/payment-qr";
 import { formatEventWhen } from "@/lib/events";
+import { closuresBetween, formatClosureDates, type StudioClosure } from "@/lib/closures";
+import type { PracticeLogEntry } from "@/lib/practice-log";
+import { PortalMoveRequest } from "@/components/portal/PortalMoveRequest";
+import { PortalPracticeLog } from "@/components/portal/PortalPracticeLog";
 import { PortalCancelButton } from "@/components/portal/PortalCancelButton";
 import { PortalEventRsvp } from "@/components/portal/PortalEventRsvp";
 import { PortalPolicyBanner } from "@/components/portal/PortalPolicyBanner";
@@ -54,6 +59,12 @@ interface PortalLesson {
   duration_minutes: number;
   makeup_for: string | null;
   attendance: { status: AttendanceStatus }[] | { status: AttendanceStatus } | null;
+}
+
+interface MoveRequest {
+  lesson_id: string;
+  status: string;
+  reply: string;
 }
 
 function lessonIsUpcoming(
@@ -74,12 +85,16 @@ function PortalLessonCard({
   timezone,
   token,
   windowHours,
+  moveRequests,
 }: {
   lesson: PortalLesson;
   timezone: string;
   token: string;
   windowHours: number;
+  /** Each lesson's latest request to move it; null when the studio has them off. */
+  moveRequests: Map<string, MoveRequest> | null;
 }) {
+  const moveRequest = moveRequests?.get(lesson.id);
   const status = oneToOne(lesson.attendance)?.status;
   const cancelled = status === "teacher_cancel" || status === "student_cancel";
   const upcoming = lessonIsUpcoming(lesson, status, cancelled);
@@ -103,11 +118,27 @@ function PortalLessonCard({
           </span>
         )}
         {upcoming && (
-          <PortalCancelButton
-            token={token}
-            lessonId={lesson.id}
-            windowHours={windowHours}
-          />
+          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
+            {moveRequests && moveRequest?.status !== "open" && (
+              <PortalMoveRequest token={token} lessonId={lesson.id} />
+            )}
+            <PortalCancelButton
+              token={token}
+              lessonId={lesson.id}
+              windowHours={windowHours}
+            />
+          </div>
+        )}
+        {upcoming && moveRequest?.status === "open" && (
+          <p className="text-xs text-muted basis-full">
+            You asked to move this lesson. Waiting for your teacher.
+          </p>
+        )}
+        {upcoming && moveRequest?.status === "declined" && (
+          <p className="text-xs text-muted basis-full">
+            Your teacher can&apos;t move this lesson.
+            {moveRequest.reply && ` “${moveRequest.reply}”`}
+          </p>
         )}
       </div>
     </Card>
@@ -235,6 +266,24 @@ export default async function PortalPage({
                 ),
               }))
             ),
+            fetchClosures(supabase, teacherId, earliest, addDays(latest, 28)).catch(
+              () => []
+            ),
+            supabase
+              .from("reschedule_requests")
+              .select("lesson_id, status, reply")
+              .eq("guardian_id", guardian.id)
+              .neq("status", "moved")
+              .order("created_at", { ascending: false })
+              .limit(100),
+            supabase
+              .from("practice_logs")
+              .select("id, student_id, practiced_on, minutes, note")
+              .eq("teacher_id", teacherId)
+              .in("student_id", studentIds)
+              .gte("practiced_on", addDays(earliest, -14))
+              .order("practiced_on", { ascending: false })
+              .order("created_at", { ascending: false }),
           ]),
     ]);
   const sharedDocuments = (sharedDocumentRows ?? []).map((d) => ({
@@ -295,6 +344,9 @@ export default async function PortalPage({
     } | null;
   }[] = [];
   const streakByStudent = new Map<string, number>();
+  let closures: StudioClosure[] = [];
+  let moveRequests: Map<string, MoveRequest> | null = null;
+  let practiceLog: (PracticeLogEntry & { student_id: string })[] = [];
   let creditPackages: CreditPackageWithBalance[] = [];
 
   invoices = (invoicesRes.data ?? []) as typeof invoices;
@@ -319,6 +371,9 @@ export default async function PortalPage({
       eventsRes,
       creditBalances,
       streaks,
+      familyClosures,
+      moveRequestsRes,
+      practiceLogRes,
     ] = family;
     const lessonsTo = addDays(today, 28);
     const missing = missingOccurrences(
@@ -327,7 +382,8 @@ export default async function PortalPage({
         moved,
         today,
         lessonsTo,
-        policy.timezone
+        policy.timezone,
+        familyClosures
       ),
       existing
     );
@@ -407,6 +463,15 @@ export default async function PortalPage({
       })
       .filter((e) => e.performers.length > 0);
 
+    closures = closuresBetween(familyClosures, today, lessonsTo);
+    if (policy.reschedule_requests_enabled) {
+      moveRequests = new Map();
+      // Newest first, so the first one seen for a lesson is its latest.
+      for (const r of (moveRequestsRes.data ?? []) as MoveRequest[]) {
+        if (!moveRequests.has(r.lesson_id)) moveRequests.set(r.lesson_id, r);
+      }
+    }
+    practiceLog = (practiceLogRes.data ?? []) as typeof practiceLog;
     // Only packages the family can still use; used-up and expired ones drop off.
     creditPackages = creditBalances.filter(
       (pkg) => pkg.balance.state === "active"
@@ -541,6 +606,24 @@ export default async function PortalPage({
             </div>
           )}
         </section>
+
+        {policy.practice_log_enabled && students.length > 0 && (
+          <section>
+            <h2 className="text-lg font-semibold mb-3">Practice Log</h2>
+            <div className="space-y-3">
+              {students.map((student) => (
+                <PortalPracticeLog
+                  key={student.id}
+                  token={token}
+                  studentId={student.id}
+                  studentName={students.length > 1 ? student.name : undefined}
+                  today={today}
+                  entries={practiceLog.filter((e) => e.student_id === student.id)}
+                />
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Sheet music assignments */}
         <section>
@@ -710,6 +793,18 @@ export default async function PortalPage({
               Download Calendar Events
             </a>
           </div>
+          {closures.length > 0 && (
+            <Card padding="sm" className="mb-3 bg-accent/10 border-accent/40">
+              {closures.map((closure) => (
+                <p key={closure.id} className="text-sm">
+                  <span className="font-medium">
+                    Studio closed{closure.title && `: ${closure.title}`}
+                  </span>{" "}
+                  · {formatClosureDates(closure)}
+                </p>
+              ))}
+            </Card>
+          )}
           {upcomingLessons.length === 0 ? (
             <Card className="text-center text-muted">No lessons scheduled.</Card>
           ) : students.length > 1 ? (
@@ -732,6 +827,7 @@ export default async function PortalPage({
                           timezone={policy.timezone}
                           token={token}
                           windowHours={policy.cancellation_window_hours}
+                          moveRequests={moveRequests}
                         />
                       ))}
                     </div>
@@ -748,6 +844,7 @@ export default async function PortalPage({
                   timezone={policy.timezone}
                   token={token}
                   windowHours={policy.cancellation_window_hours}
+                  moveRequests={moveRequests}
                 />
               ))}
             </div>

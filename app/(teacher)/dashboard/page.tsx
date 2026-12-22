@@ -7,6 +7,7 @@ import { familyDisplayName } from "@/lib/guardians";
 import { ageFromBirthdate } from "@/lib/students";
 import { isActiveStudentPlan } from "@/lib/student-plans";
 import {
+  fetchClosures,
   fetchOccurrenceKeys,
   fetchRescheduledFrom,
   getPolicy,
@@ -93,6 +94,7 @@ export default async function DashboardPage() {
     existing,
     { data: studentsData },
     { data: recentSessionsData },
+    closures,
   ] = await Promise.all([
     getPolicy(supabase, user.id),
     supabase
@@ -131,6 +133,7 @@ export default async function DashboardPage() {
       )
       .order("started_at", { ascending: false })
       .limit(10),
+    fetchClosures(supabase, user.id, earliest, addDays(latest, 28)).catch(() => []),
   ]);
   const today = toLocalDateString(new Date(), policy.timezone);
   await insertOccurrences(
@@ -141,7 +144,8 @@ export default async function DashboardPage() {
         moved,
         today,
         addDays(today, 28),
-        policy.timezone
+        policy.timezone,
+        closures
       ),
       existing
     )
