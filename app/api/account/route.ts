@@ -6,6 +6,7 @@ import {
   getUserFromAuthServer,
 } from "@/lib/supabase/server";
 import { deleteAccount } from "@/lib/server/delete-account";
+import { reportError } from "@/lib/server/report-error";
 import { readJsonObject } from "@/lib/server/http";
 
 export const maxDuration = 60;
@@ -41,6 +42,7 @@ export async function DELETE(req: NextRequest) {
     await deleteAccount(createServiceClient(), user.id);
   } catch (e) {
     console.error("delete account:", user.id, e);
+    await reportError({ source: "server", route: "/api/account", error: e });
     return NextResponse.json(
       {
         error:

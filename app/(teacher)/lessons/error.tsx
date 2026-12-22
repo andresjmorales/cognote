@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
+import { reportClientError } from "@/lib/report-client-error";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 
@@ -14,6 +15,7 @@ export default function LessonsError({
 }) {
   useEffect(() => {
     console.error("Lessons page crashed:", error);
+    reportClientError(error);
   }, [error]);
 
   return (

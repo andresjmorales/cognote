@@ -1,3 +1,4 @@
+import { ErrorListener } from "@/components/ErrorListener";
 import type { Metadata, Viewport } from "next";
 import { Inter, Nunito } from "next/font/google";
 import { PWA } from "@/lib/pwa";
@@ -48,6 +49,7 @@ export default function RootLayout({
         <ServiceWorkerRegistrar />
         <TouchHoverGuard />
         <ToastProvider>
+          <ErrorListener />
           <ConfirmDialogProvider>{children}</ConfirmDialogProvider>
         </ToastProvider>
       </body>
