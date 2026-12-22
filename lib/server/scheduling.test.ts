@@ -53,6 +53,8 @@ function stubClient(existingKeys: { slot_id: string; lesson_date: string }[]) {
         not: () => builder,
         gte: () => builder,
         lte: () => builder,
+        order: () => builder,
+        limit: () => builder,
         maybeSingle: async () => result(null),
         upsert(rows: OccurrenceInsert[]) {
           upserts.push(rows);

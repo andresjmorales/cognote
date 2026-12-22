@@ -9,6 +9,7 @@ import {
   type SlotRow,
 } from "@/lib/schedule";
 import { rescheduleSkipKeys } from "@/lib/reschedule";
+import { fetchAllRows } from "@/lib/server/fetch-all";
 
 /**
  * Server-side scheduling operations, shared by the teacher schedule page,
@@ -83,12 +84,14 @@ export async function fetchRescheduledFrom(
   supabase: SupabaseClient,
   teacherId: string
 ): Promise<RescheduledFromRow[]> {
-  const { data } = await supabase
-    .from("lessons")
-    .select("slot_id, rescheduled_from_date")
-    .eq("teacher_id", teacherId)
-    .not("rescheduled_from_date", "is", null);
-  return (data ?? []) as RescheduledFromRow[];
+  // Paged: a moved lesson missing here would reappear at its old time.
+  return fetchAllRows<RescheduledFromRow & { id: string }>(() =>
+    supabase
+      .from("lessons")
+      .select("id, slot_id, rescheduled_from_date")
+      .eq("teacher_id", teacherId)
+      .not("rescheduled_from_date", "is", null)
+  );
 }
 
 /**
