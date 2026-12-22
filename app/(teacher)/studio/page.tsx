@@ -55,7 +55,7 @@ export default async function StudioPage() {
         <h1 className="text-2xl font-bold">Studio</h1>
         <p className="text-muted text-sm mt-1">
           Your studio name, lesson lengths, cancellation and make-up policy,
-          rates, holidays, family options, practice streaks, and your studio
+          rates, closures, family options, practice streaks, and your studio
           documents. These drive
           scheduling, invoices, and what families see on their portal.
         </p>

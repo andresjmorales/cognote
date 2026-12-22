@@ -345,7 +345,7 @@ export default async function SchedulePage({
         <div className="space-y-6">
           <MakeupPanel credits={credits} timezone={policy.timezone} />
           <p className="text-sm text-muted">
-            Holidays, cancellation window, make-up rules, and time blocks live
+            Closures, cancellation window, make-up rules, and time blocks live
             in{" "}
             <Link href="/studio" className="text-primary hover:underline">
               Studio

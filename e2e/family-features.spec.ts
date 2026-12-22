@@ -50,6 +50,7 @@ test.describe("family features", () => {
     await page.getByLabel("First day").fill(addDays(-1));
     await page.getByLabel("Last day (blank for one day)").fill(addDays(40));
     await page.getByRole("button", { name: "Add closure" }).click();
+    await page.getByRole("button", { name: "Close these days" }).click();
     const saved = page.getByRole("status").filter({ hasText: "taken off the schedule" });
     await expect(saved).toContainText("still on those days");
 

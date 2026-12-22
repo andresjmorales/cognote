@@ -56,6 +56,17 @@ export function StudioClosures({ closures }: { closures: StudioClosure[] }) {
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
+    const dates = formatClosureDates({
+      start_date: startDate,
+      end_date: endDate || startDate,
+    });
+    const ok = await confirm({
+      title: "Close the studio?",
+      message: `Weekly lessons on ${dates} come off the schedule, and families see the closure on their portal. You can reopen the days later.`,
+      confirmLabel: "Close these days",
+      variant: "primary",
+    });
+    if (!ok) return;
     const data = await send("/api/settings/closures", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -81,11 +92,12 @@ export function StudioClosures({ closures }: { closures: StudioClosure[] }) {
 
   return (
     <Card padding="sm">
-      <h2 className="font-semibold mb-1">Holidays and closures</h2>
+      <h2 className="font-semibold mb-1">Studio closures</h2>
       <p className="text-sm text-muted mb-3">
-        Weekly lessons on these days come off the schedule. They aren&apos;t
-        billed and don&apos;t earn make-ups. Families see the dates on their
-        portal.
+        Block off a day, a week or a whole vacation. CogNote never closes for
+        holidays on its own, so add the ones you take off. Weekly lessons on
+        those days come off the schedule; they aren&apos;t billed and don&apos;t
+        earn make-ups. Families see the dates on their portal.
       </p>
 
       {closures.length > 0 && (

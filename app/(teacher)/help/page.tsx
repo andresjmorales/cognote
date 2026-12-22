@@ -153,13 +153,15 @@ export default function HelpPage() {
             </p>
           </div>
           <div>
-            <h3 className="font-medium">Holidays and breaks</h3>
+            <h3 className="font-medium">Vacations and holidays</h3>
             <p className="text-muted">
-              Add the dates under Studio → Holidays and closures. Weekly lessons on those
-              days come off the schedule, and families see the closure on their
-              portal. Lessons you booked by hand, moved, marked or invoiced stay
-              for you to sort out. Remove the closure and the weekly lessons
-              come back. Families aren&apos;t emailed about closures.
+              CogNote doesn&apos;t close for holidays on its own. To take a day,
+              a week or longer off, add the dates under Studio → Studio
+              closures. Weekly lessons on those days come off the schedule, and
+              families see the closure on their portal. Lessons you booked by
+              hand, moved, marked or invoiced stay for you to sort out. Remove
+              the closure and the weekly lessons come back. Families
+              aren&apos;t emailed about closures.
             </p>
           </div>
         </div>
