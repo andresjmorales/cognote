@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
+import { usePlayNotes } from "./note-sound";
 import { StaffRenderer } from "./StaffRenderer";
 import { TIMEOUT_ANSWER } from "./QuestionTimer";
 import { Card } from "@/components/ui/card";
@@ -11,6 +12,7 @@ import {
   useQuizCore,
   type AttemptResult,
 } from "./quiz-core";
+import { keyTriad } from "@/lib/note-sound";
 import {
   buildKeySigAnswerChoices,
   displayKeySignatureName,
@@ -43,6 +45,7 @@ export function KeySignatureQuizEngine({
   const { keySignatures, clef, questionsPerLesson, answerChoices, mode, timeLimitSeconds } = config;
   const isLesson = mode === "lesson";
 
+  const playNotes = usePlayNotes();
   const core = useQuizCore<string>({
     items: keySignatures,
     questionsPerLesson,
@@ -71,6 +74,7 @@ export function KeySignatureQuizEngine({
   const handleAnswer = useCallback(
     (answer: string) => {
       if (!currentKey) return;
+      playNotes(keyTriad(currentKey));
       core.submitAnswer({
         noteDisplayed: currentKey,
         clef: currentClef,
@@ -80,7 +84,7 @@ export function KeySignatureQuizEngine({
         responseTimeMs: Date.now() - core.questionStartTime,
       });
     },
-    [core, currentKey, currentClef, correctAnswer]
+    [core, currentKey, currentClef, correctAnswer, playNotes]
   );
 
   if (!currentKey) {
@@ -128,6 +132,7 @@ export function KeySignatureQuizEngine({
       renderChoice={(choice) => displayKeySignatureName(choice)}
       onAnswer={handleAnswer}
       onQuit={onQuit}
+      hasSound
     />
   );
 }

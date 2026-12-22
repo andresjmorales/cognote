@@ -26,8 +26,8 @@ export function MusicLibraryFilters({
 
   return (
     <div className={`flex flex-wrap gap-2 items-end ${pending ? "opacity-70" : ""}`}>
-      <div>
-        <label className="block text-xs text-muted mb-1">Search</label>
+      <label className="block">
+        <span className="block text-xs text-muted mb-1">Search</span>
         <input
           className={`${fieldClass} w-48`}
           defaultValue={searchParams.get("q") ?? ""}
@@ -41,9 +41,9 @@ export function MusicLibraryFilters({
             );
           }}
         />
-      </div>
-      <div>
-        <label className="block text-xs text-muted mb-1">Format</label>
+      </label>
+      <label className="block">
+        <span className="block text-xs text-muted mb-1">Format</span>
         <select
           className={fieldClass}
           value={searchParams.get("format") ?? ""}
@@ -54,10 +54,10 @@ export function MusicLibraryFilters({
           <option value="musicxml">MusicXML</option>
           <option value="mxl">MXL</option>
         </select>
-      </div>
+      </label>
       {allTags.length > 0 && (
-        <div>
-          <label className="block text-xs text-muted mb-1">Tag</label>
+        <label className="block">
+          <span className="block text-xs text-muted mb-1">Tag</span>
           <select
             className={fieldClass}
             value={searchParams.get("tag") ?? ""}
@@ -70,7 +70,7 @@ export function MusicLibraryFilters({
               </option>
             ))}
           </select>
-        </div>
+        </label>
       )}
     </div>
   );

@@ -9,6 +9,7 @@ import { HostedLimitBanner } from "@/components/teacher/HostedLimitBanner";
 import { NotificationSettingsForm } from "@/components/teacher/settings/NotificationSettingsForm";
 import { OptionalAiSettingsForm } from "@/components/teacher/settings/OptionalAiSettingsForm";
 import { SpreadsheetImportSettings } from "@/components/teacher/settings/SpreadsheetImportSettings";
+import { DeleteAccountSettings } from "@/components/teacher/settings/DeleteAccountSettings";
 import { DataTransferSettings } from "@/components/teacher/settings/DataTransferSettings";
 import { TeacherCalendarFeed } from "@/components/teacher/settings/TeacherCalendarFeed";
 import { getPolicy } from "@/lib/server/scheduling";
@@ -56,7 +57,7 @@ export default async function AccountPage({
     supabase
       .from("teachers")
       .select(
-        "display_name, avatar_url, email, created_at, stripe_customer_id, stripe_cancel_at, calendar_token"
+        "display_name, avatar_url, email, created_at, stripe_customer_id, stripe_subscription_id, stripe_cancel_at, calendar_token"
       )
       .eq("id", sessionUser.id)
       .single(),
@@ -162,7 +163,7 @@ export default async function AccountPage({
       <h1 className="text-2xl font-bold mb-6">Account Settings</h1>
 
       {params.hosted === "success" && (
-        <p className="text-sm text-success mb-4">
+        <p className="text-sm text-success-strong mb-4">
           Payment received. Your plan updates when Stripe confirms.
         </p>
       )}
@@ -205,6 +206,9 @@ export default async function AccountPage({
           }
         />
         <DataTransferSettings />
+        <DeleteAccountSettings
+          hasSubscription={Boolean(teacher?.stripe_subscription_id)}
+        />
       </div>
     </div>
   );

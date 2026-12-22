@@ -1,7 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_POLICY, type StudioPolicy } from "@/lib/schedule";
-import { createDraftInvoices, previewPeriodDrafts } from "@/lib/server/billing";
+import {
+  createDraftInvoices,
+  getInvoicedLessonIds,
+  previewPeriodDrafts,
+} from "@/lib/server/billing";
+import { pagedTable } from "@/lib/server/paged-table-stub";
 import { recordRedemptions } from "@/lib/server/credits";
 
 // The redemption write is the one step that needs a real credit balance to
@@ -465,5 +470,19 @@ describe("previewPeriodDrafts", () => {
       { studentId: "solo-a", studentName: "Abe", lessonCount: 1 },
       { studentId: "solo-b", studentName: "Bea", lessonCount: 2 },
     ]);
+  });
+});
+
+describe("getInvoicedLessonIds", () => {
+  it("finds every invoiced lesson past the 1,000-row response cap", async () => {
+    const items = Array.from({ length: 1202 }, (_, i) => ({
+      id: String(i).padStart(6, "0"),
+      lesson_id: `lesson-${i}`,
+      invoices: { id: "invoice-1", status: "sent" },
+    }));
+    const client = { from: () => pagedTable(items) } as unknown as SupabaseClient;
+
+    const ids = await getInvoicedLessonIds(client, TEACHER_ID);
+    expect(ids.size).toBe(1202);
   });
 });

@@ -1,5 +1,6 @@
 import type { ColumnMapping, ImportField } from "@/lib/spreadsheet-import";
 import { IMPORT_FIELDS } from "@/lib/spreadsheet-import";
+import { aiModel, aiModelEnvVar, type AiModelProvider } from "@/lib/ai/models";
 
 export type AiProviderId = "none" | "openai" | "anthropic";
 
@@ -35,18 +36,14 @@ Use the exact header strings from Headers. Omit or null unused fields.
 Prefer student_name for the learner; guardian_name/email/phone for the parent.`;
 
   try {
-    const content =
-      args.provider === "openai"
-        ? await callOpenAiText(args.apiKey, {
-            system: "You return only JSON column mappings for spreadsheet import.",
-            prompt,
-            jsonObject: true,
-          })
-        : await callAnthropicText(args.apiKey, prompt);
-    if (content.error) {
+    const content = await callAi(args.provider, args.apiKey, {
+      system: "You return only JSON column mappings for spreadsheet import.",
+      prompt,
+    });
+    if (content.error !== undefined) {
       return { mapping: {}, error: content.error };
     }
-    return { mapping: parseMappingJson(content.text ?? "{}") };
+    return { mapping: parseMappingJson(content.text) };
   } catch (err) {
     return {
       mapping: {},
@@ -141,20 +138,16 @@ ${JSON.stringify(
 )}`;
 
   try {
-    const content =
-      args.provider === "openai"
-        ? await callOpenAiText(args.apiKey, {
-            system:
-              "You draft concise private piano-teacher progress notes as markdown. Obey age and title instructions exactly. Never invent milestones from age.",
-            prompt,
-            jsonObject: false,
-          })
-        : await callAnthropicText(args.apiKey, prompt);
-    if (content.error) {
+    const content = await callAi(args.provider, args.apiKey, {
+      system:
+        "You draft concise private piano-teacher progress notes as markdown. Obey age and title instructions exactly. Never invent milestones from age.",
+      prompt,
+    });
+    if (content.error !== undefined) {
       return { summary: "", error: content.error };
     }
     const summary = ensureProgressNoteTitle(
-      (content.text ?? "").trim(),
+      content.text,
       args.context.noteDateLabel
     );
     return { summary };
@@ -180,10 +173,64 @@ export function ensureProgressNoteTitle(
   return `${expected}\n\n${trimmed}`;
 }
 
-async function callOpenAiText(
+interface AiRequest {
+  system: string;
+  prompt: string;
+}
+
+type AiReply = { text: string; error?: undefined } | { text?: undefined; error: string };
+
+const PROVIDER_NAMES: Record<AiModelProvider, string> = {
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+};
+
+/**
+ * Room for the reply plus the model's thinking, which counts toward the same
+ * limit. Both tasks answer in a few hundred tokens.
+ */
+const MAX_OUTPUT_TOKENS = 8000;
+
+const EMPTY_REPLY =
+  "The AI service sent back an empty or unfinished answer. Please try again.";
+
+function callAi(
+  provider: AiModelProvider,
   apiKey: string,
-  args: { system: string; prompt: string; jsonObject: boolean }
-): Promise<{ text?: string; error?: string }> {
+  request: AiRequest
+): Promise<AiReply> {
+  return provider === "openai"
+    ? callOpenAi(apiKey, request)
+    : callAnthropic(apiKey, request);
+}
+
+/** Turn a provider's failure into something a teacher can act on. */
+async function describeFailure(
+  provider: AiModelProvider,
+  res: Response
+): Promise<string> {
+  const name = PROVIDER_NAMES[provider];
+  const body = await res.text().catch(() => "");
+
+  if (res.status === 401 || res.status === 403) {
+    return `${name} did not accept the API key. Check it under Account settings → Optional AI.`;
+  }
+  if (res.status === 404 || body.includes("model_not_found")) {
+    return (
+      `${name} no longer offers the AI model CogNote asked for (${aiModel(provider)}). ` +
+      `Update CogNote, or set ${aiModelEnvVar(provider)} to a current model if you host it yourself.`
+    );
+  }
+  if (res.status === 429) {
+    return `${name} turned the request away: the key is over its rate limit or out of credit.`;
+  }
+  return `${name} error (${res.status}): ${body.slice(0, 200)}`;
+}
+
+// Neither request sets a sampling parameter such as temperature: current models
+// from both providers reject them while they reason.
+
+async function callOpenAi(apiKey: string, request: AiRequest): Promise<AiReply> {
   const res = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -191,33 +238,27 @@ async function callOpenAiText(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: "gpt-4o-mini",
-      temperature: args.jsonObject ? 0 : 0.4,
-      ...(args.jsonObject
-        ? { response_format: { type: "json_object" } }
-        : {}),
+      model: aiModel("openai"),
+      reasoning_effort: "low",
+      max_completion_tokens: MAX_OUTPUT_TOKENS,
       messages: [
-        { role: "system", content: args.system },
-        { role: "user", content: args.prompt },
+        { role: "system", content: request.system },
+        { role: "user", content: request.prompt },
       ],
     }),
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    return {
-      error: `OpenAI error (${res.status}): ${text.slice(0, 200)}`,
-    };
-  }
+  if (!res.ok) return { error: await describeFailure("openai", res) };
+
   const data = (await res.json()) as {
-    choices?: { message?: { content?: string } }[];
+    choices?: { message?: { content?: string | null }; finish_reason?: string }[];
   };
-  return { text: data.choices?.[0]?.message?.content ?? "" };
+  const choice = data.choices?.[0];
+  const text = choice?.message?.content?.trim();
+  if (!text || choice?.finish_reason === "length") return { error: EMPTY_REPLY };
+  return { text };
 }
 
-async function callAnthropicText(
-  apiKey: string,
-  prompt: string
-): Promise<{ text?: string; error?: string }> {
+async function callAnthropic(apiKey: string, request: AiRequest): Promise<AiReply> {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -226,22 +267,29 @@ async function callAnthropicText(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: "claude-haiku-4-5-20251001",
-      max_tokens: 1024,
-      messages: [{ role: "user", content: prompt }],
+      model: aiModel("anthropic"),
+      max_tokens: MAX_OUTPUT_TOKENS,
+      output_config: { effort: "low" },
+      system: request.system,
+      messages: [{ role: "user", content: request.prompt }],
     }),
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    return {
-      error: `Anthropic error (${res.status}): ${text.slice(0, 200)}`,
-    };
-  }
+  if (!res.ok) return { error: await describeFailure("anthropic", res) };
+
   const data = (await res.json()) as {
     content?: { type: string; text?: string }[];
+    stop_reason?: string;
   };
-  const text =
-    data.content?.find((c) => c.type === "text")?.text ?? "";
+  if (data.stop_reason === "refusal") {
+    return { error: "Anthropic declined to answer this request." };
+  }
+  // Thinking blocks can come before the text, so pick by type.
+  const text = (data.content ?? [])
+    .filter((block) => block.type === "text")
+    .map((block) => block.text ?? "")
+    .join("")
+    .trim();
+  if (!text || data.stop_reason === "max_tokens") return { error: EMPTY_REPLY };
   return { text };
 }
 

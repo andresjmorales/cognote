@@ -248,7 +248,7 @@ test.describe("mobile layout", () => {
 
     try {
       await page.goto("/students");
-      await page.getByPlaceholder("Student name").fill(longName);
+      await page.getByLabel("Student name").fill(longName);
       await page.getByRole("button", { name: "Add Student" }).click();
       const studentLink = page.getByRole("link", {
         name: new RegExp(`^${longName}\\b`),
@@ -392,7 +392,7 @@ test.describe("mobile layout", () => {
 
     try {
       await page.goto("/students");
-      await page.getByPlaceholder("Student name").fill(name);
+      await page.getByLabel("Student name").fill(name);
       await page.getByRole("button", { name: "Add Student" }).click();
       const studentLink = page.getByRole("link", {
         name: new RegExp(`^${name}\\b`),

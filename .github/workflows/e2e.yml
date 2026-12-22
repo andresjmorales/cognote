@@ -33,9 +33,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Pinned: looking up "latest" fails when GitHub rate-limits the runner.
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.7.0
 
       - name: Start local Supabase (migrations + seed)
         run: |

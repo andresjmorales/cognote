@@ -78,6 +78,15 @@ export interface StudioPolicy {
   streak_count_quiz: boolean;
   streak_count_free_practice: boolean;
   streak_count_flashcards: boolean;
+  /** Days logged by the family; only counts while the practice log is on. */
+  streak_count_practice_log: boolean;
+  // Family features (opt-in)
+  /** Email families the day before a lesson. */
+  lesson_reminders_enabled: boolean;
+  /** Families can ask to move a lesson from the portal. */
+  reschedule_requests_enabled: boolean;
+  /** Families can log practice from the portal. */
+  practice_log_enabled: boolean;
   /** Last time a family-relevant policy field changed (drives the portal banner). */
   policies_updated_at: string | null;
 }
@@ -129,6 +138,10 @@ export const DEFAULT_POLICY: StudioPolicy = {
   streak_count_quiz: true,
   streak_count_free_practice: false,
   streak_count_flashcards: false,
+  streak_count_practice_log: true,
+  lesson_reminders_enabled: false,
+  reschedule_requests_enabled: false,
+  practice_log_enabled: false,
   policies_updated_at: null,
 };
 
@@ -428,6 +441,15 @@ function partsOf(
     ...options,
   }).formatToParts(date);
   return Object.fromEntries(parts.map((p) => [p.type, p.value]));
+}
+
+/** Whether a lesson's time has passed. One in progress has not ended. */
+export function lessonHasEnded(
+  lesson: { starts_at: string; duration_minutes?: number | null },
+  now: Date = new Date()
+): boolean {
+  const minutes = lesson.duration_minutes ?? 0;
+  return new Date(lesson.starts_at).getTime() + minutes * 60_000 <= now.getTime();
 }
 
 /** e.g. "4:00 PM" */

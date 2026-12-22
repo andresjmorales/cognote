@@ -7,6 +7,7 @@ import {
   WAITLIST_LIMIT,
   WAITLIST_WINDOW_MS,
 } from "@/lib/rateLimit";
+import { readJsonObject } from "@/lib/server/http";
 
 /** Linear-time email shape check (avoids ReDoS-prone regex on public input). */
 function isPlausibleEmail(value: string): boolean {
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest) {
   }
   hitRateLimit(rateKey, WAITLIST_WINDOW_MS);
 
-  const { email } = await req.json();
+  const { email } = await readJsonObject(req);
 
   if (typeof email !== "string" || !isPlausibleEmail(email)) {
     return NextResponse.json({ error: "A valid email is required" }, { status: 400 });

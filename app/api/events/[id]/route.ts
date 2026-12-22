@@ -3,6 +3,7 @@ import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { familyDisplayName } from "@/lib/guardians";
 import { oneToOne } from "@/lib/schedule";
 import { validateEventEndAfterStart } from "@/lib/events";
+import { readJsonObject } from "@/lib/server/http";
 
 async function replaceEventStudents(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -247,7 +248,7 @@ export async function PUT(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const body = await req.json();
+  const body = await readJsonObject(req);
   const updates: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
   };

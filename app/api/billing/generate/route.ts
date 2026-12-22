@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { getPolicy } from "@/lib/server/scheduling";
 import { createDraftInvoices, previewPeriodDrafts } from "@/lib/server/billing";
+import { readJsonObject } from "@/lib/server/http";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -19,7 +20,7 @@ export async function POST(req: NextRequest) {
   const user = await getSessionUser(supabase);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const body = await req.json();
+  const body = await readJsonObject(req);
   const periodStart = String(body.periodStart ?? "");
   const periodEnd = String(body.periodEnd ?? "");
   if (!DATE_RE.test(periodStart) || !DATE_RE.test(periodEnd)) {

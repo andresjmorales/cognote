@@ -5,6 +5,7 @@ export type StreakSettings = {
   countQuiz: boolean;
   countFreePractice: boolean;
   countFlashcards: boolean;
+  countPracticeLog: boolean;
 };
 
 export type StreakBadge = {
@@ -53,6 +54,15 @@ export function practiceDaysFromFlashcards(
     days.add(localDateKey(row.updated_at, timeZone));
   }
   return days;
+}
+
+/** Days a family logged practice on; already local dates. */
+export function practiceDaysFromLog(
+  entries: { practiced_on: string }[],
+  settings: StreakSettings
+): Set<string> {
+  if (!settings.enabled || !settings.countPracticeLog) return new Set();
+  return new Set(entries.map((e) => e.practiced_on));
 }
 
 /** Merge practice-day sets into a sorted ascending YYYY-MM-DD list. */

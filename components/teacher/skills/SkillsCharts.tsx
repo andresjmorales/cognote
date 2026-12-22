@@ -12,7 +12,6 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
   ResponsiveContainer,
 } from "recharts";
 import type { Dimension } from "./SkillsPanel";
@@ -92,7 +91,6 @@ export default function SkillsCharts({
                   tick={{ fontSize: 11, fill: "#6b6b7b" }}
                 />
                 <Tooltip labelFormatter={(v) => formatShortDate(String(v))} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
                 {dimensions.map((d, i) => (
                   <Line
                     key={d.id}
@@ -107,6 +105,19 @@ export default function SkillsCharts({
               </LineChart>
             </ResponsiveContainer>
           </div>
+          {/* Outside the fixed-height chart, so it can wrap on a phone. */}
+          <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            {dimensions.map((d, i) => (
+              <li key={d.id} className="flex items-center gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: LINE_COLORS[i % LINE_COLORS.length] }}
+                />
+                {d.name}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </>

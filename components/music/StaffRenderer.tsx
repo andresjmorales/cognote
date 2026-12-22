@@ -11,17 +11,44 @@ interface StaffRendererProps {
   height?: number;
 }
 
+/** Draw with whatever is loaded rather than leave the staff blank forever. */
+const FONT_WAIT_MS = 3000;
+
 // VexFlow is imported client-side only (SSR-incompatible) and cached at
 // module level so re-renders between questions don't repeat the import.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let vexflowPromise: Promise<any> | null = null;
 
+/**
+ * VexFlow lays out clefs, accidentals and notes by measuring glyphs. Importing
+ * it only starts loading its music font, and a staff measured before the font
+ * is ready puts the first question's note on top of the clef.
+ */
+async function musicFontReady(): Promise<void> {
+  if (typeof document === "undefined" || !document.fonts) return;
+  await Promise.race([
+    document.fonts.load("30px Bravura").catch(() => undefined),
+    new Promise((resolve) => setTimeout(resolve, FONT_WAIT_MS)),
+  ]);
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function loadVexFlow(): Promise<any> {
   if (!vexflowPromise) {
-    // VexFlow ESM/CJS interop — runtime exports constructors; types do not.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vexflowPromise = import("vexflow").then((VF) => (VF as any).default ?? VF);
+    // The Bravura entry leaves out VexFlow's other music fonts, which are
+    // large and never drawn here.
+    vexflowPromise = import("vexflow/bravura")
+      .then(async (VF) => {
+        await musicFontReady();
+        // VexFlow ESM/CJS interop — runtime exports constructors; types do not.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return (VF as any).default ?? VF;
+      })
+      .catch((err) => {
+        // Don't cache a failed download: the next question tries again.
+        vexflowPromise = null;
+        throw err;
+      });
   }
   return vexflowPromise;
 }

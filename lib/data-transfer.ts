@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllRows } from "@/lib/server/fetch-all";
 
 export const DATA_EXPORT_VERSION = 2 as const;
 /** v1 files (pre music/events/profile) import fine; missing tables are empty. */
@@ -36,12 +37,12 @@ export type StudioDataExport = {
     event_rsvps?: Record<string, unknown>[];
     credit_packages?: Record<string, unknown>[];
     credit_redemptions?: Record<string, unknown>[];
+    studio_documents?: Record<string, unknown>[];
+    studio_closures?: Record<string, unknown>[];
+    reschedule_requests?: Record<string, unknown>[];
+    practice_logs?: Record<string, unknown>[];
   };
 };
-
-function asRows(data: unknown): Record<string, unknown>[] {
-  return (data as Record<string, unknown>[] | null) ?? [];
-}
 
 /**
  * BYO payment/AI credentials never leave the account in an export file.
@@ -66,114 +67,126 @@ function stripPolicySecrets(
   return cleaned;
 }
 
-/** Fetch every teacher-owned row for backup / migration. */
+/**
+ * An export carries its credentials as null. Restoring those nulls would wipe
+ * the keys the account has now, so leave the columns out instead.
+ */
+function omitEmptySecrets(policy: Record<string, unknown>): Record<string, unknown> {
+  const kept = { ...policy };
+  for (const field of POLICY_SECRET_FIELDS) {
+    if (kept[field] == null) delete kept[field];
+  }
+  return kept;
+}
+
+type Row = Record<string, unknown> & { id: string };
+
+/** Tables with their own teacher_id column. */
+const OWNED_TABLES = [
+  "guardians",
+  "students",
+  "plans",
+  "lesson_slots",
+  "lessons",
+  "skill_dimensions",
+  "invoices",
+  "music_library_items",
+  "events",
+  "credit_packages",
+  "credit_redemptions",
+  "studio_documents",
+  "studio_closures",
+  "reschedule_requests",
+  "practice_logs",
+] as const;
+
+/**
+ * Tables owned through a parent: the inner join that reaches the teacher, and
+ * the filter path on it. The empty embed returns no extra columns of its own;
+ * the key it leaves on each row is removed below. Filtering on the join, not on
+ * a list of parent ids, keeps the request short however large the studio is.
+ */
+const CHILD_TABLES = {
+  attendance: ["lessons!lesson_id!inner()", "lessons.teacher_id"],
+  lesson_notes: ["lessons!inner()", "lessons.teacher_id"],
+  student_plans: ["students!inner()", "students.teacher_id"],
+  skill_assessments: ["students!inner()", "students.teacher_id"],
+  practice_sessions: [
+    "student_plans!inner(students!inner())",
+    "student_plans.students.teacher_id",
+  ],
+  flashcard_progress: [
+    "student_plans!inner(students!inner())",
+    "student_plans.students.teacher_id",
+  ],
+  note_attempts: [
+    "practice_sessions!inner(student_plans!inner(students!inner()))",
+    "practice_sessions.student_plans.students.teacher_id",
+  ],
+  invoice_items: ["invoices!inner()", "invoices.teacher_id"],
+  payments: ["invoices!inner()", "invoices.teacher_id"],
+  sheet_music_assignments: [
+    "music_library_items!inner()",
+    "music_library_items.teacher_id",
+  ],
+  event_students: ["events!inner()", "events.teacher_id"],
+  event_rsvps: ["events!inner()", "events.teacher_id"],
+} as const satisfies Record<string, readonly [string, string]>;
+
+/** Name the table in a failure, so the teacher's error says what broke. */
+async function readTable(table: string, read: () => Promise<Row[]>) {
+  try {
+    return [table, await read()] as const;
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e);
+    throw new Error(`Could not export ${table.replaceAll("_", " ")}: ${reason}`);
+  }
+}
+
+/**
+ * Fetch every teacher-owned row for backup / migration. Throws if any table
+ * cannot be read in full: a backup with silent gaps is worse than none.
+ */
 export async function buildStudioExport(
   supabase: SupabaseClient,
   teacherId: string
 ): Promise<StudioDataExport> {
-  const [
-    policyRes,
-    guardiansRes,
-    studentsRes,
-    plansRes,
-    slotsRes,
-    lessonsRes,
-    dimensionsRes,
-    invoicesRes,
-    musicRes,
-    eventsRes,
-    profileRes,
-    creditPackagesRes,
-    creditRedemptionsRes,
-  ] = await Promise.all([
+  const [policyRes, profileRes, owned, children] = await Promise.all([
     supabase.from("studio_policies").select("*").eq("teacher_id", teacherId).maybeSingle(),
-    supabase.from("guardians").select("*").eq("teacher_id", teacherId),
-    supabase.from("students").select("*").eq("teacher_id", teacherId),
-    supabase.from("plans").select("*").eq("teacher_id", teacherId),
-    supabase.from("lesson_slots").select("*").eq("teacher_id", teacherId),
-    supabase.from("lessons").select("*").eq("teacher_id", teacherId),
-    supabase.from("skill_dimensions").select("*").eq("teacher_id", teacherId),
-    supabase.from("invoices").select("*").eq("teacher_id", teacherId),
-    supabase.from("music_library_items").select("*").eq("teacher_id", teacherId),
-    supabase.from("events").select("*").eq("teacher_id", teacherId),
     supabase.from("teachers").select("display_name").eq("id", teacherId).maybeSingle(),
-    supabase.from("credit_packages").select("*").eq("teacher_id", teacherId),
-    supabase.from("credit_redemptions").select("*").eq("teacher_id", teacherId),
+    Promise.all(
+      OWNED_TABLES.map((table) =>
+        readTable(table, () =>
+          fetchAllRows<Row>(() =>
+            supabase.from(table).select("*").eq("teacher_id", teacherId)
+          )
+        )
+      )
+    ),
+    Promise.all(
+      Object.entries(CHILD_TABLES).map(([table, [join, ownerPath]]) =>
+        readTable(table, async () => {
+          const rows = await fetchAllRows<Row>(() =>
+            supabase.from(table).select(`*, ${join}`).eq(ownerPath, teacherId)
+          );
+          const joinKey = ownerPath.split(".")[0];
+          for (const row of rows) delete row[joinKey];
+          return rows;
+        })
+      )
+    ),
   ]);
+  if (policyRes.error) {
+    throw new Error(`Could not export studio settings: ${policyRes.error.message}`);
+  }
+  if (profileRes.error) {
+    throw new Error(`Could not export your profile: ${profileRes.error.message}`);
+  }
 
-  const students = asRows(studentsRes.data);
-  const studentIds = students.map((s) => s.id as string);
-  const lessonIds = asRows(lessonsRes.data).map((l) => l.id as string);
-  const planIds = asRows(plansRes.data).map((p) => p.id as string);
-  const dimensionIds = asRows(dimensionsRes.data).map((d) => d.id as string);
-  const invoiceIds = asRows(invoicesRes.data).map((i) => i.id as string);
-  const musicItemIds = asRows(musicRes.data).map((m) => m.id as string);
-  const eventIds = asRows(eventsRes.data).map((e) => e.id as string);
-
-  const [
-    attendanceRes,
-    notesRes,
-    studentPlansRes,
-    assessmentsRes,
-    itemsRes,
-    paymentsRes,
-  ] = await Promise.all([
-    lessonIds.length
-      ? supabase.from("attendance").select("*").in("lesson_id", lessonIds)
-      : Promise.resolve({ data: [] }),
-    lessonIds.length
-      ? supabase.from("lesson_notes").select("*").in("lesson_id", lessonIds)
-      : Promise.resolve({ data: [] }),
-    studentIds.length
-      ? supabase.from("student_plans").select("*").in("student_id", studentIds)
-      : Promise.resolve({ data: [] }),
-    studentIds.length && dimensionIds.length
-      ? supabase.from("skill_assessments").select("*").in("student_id", studentIds)
-      : Promise.resolve({ data: [] }),
-    invoiceIds.length
-      ? supabase.from("invoice_items").select("*").in("invoice_id", invoiceIds)
-      : Promise.resolve({ data: [] }),
-    invoiceIds.length
-      ? supabase.from("payments").select("*").in("invoice_id", invoiceIds)
-      : Promise.resolve({ data: [] }),
-  ]);
-
-  const [musicAssignmentsRes, eventStudentsRes, eventRsvpsRes] = await Promise.all([
-    musicItemIds.length
-      ? supabase
-          .from("sheet_music_assignments")
-          .select("*")
-          .in("music_item_id", musicItemIds)
-      : Promise.resolve({ data: [] }),
-    eventIds.length
-      ? supabase.from("event_students").select("*").in("event_id", eventIds)
-      : Promise.resolve({ data: [] }),
-    eventIds.length
-      ? supabase.from("event_rsvps").select("*").in("event_id", eventIds)
-      : Promise.resolve({ data: [] }),
-  ]);
-
-  const studentPlans = asRows(studentPlansRes.data);
-  const studentPlanIds = studentPlans.map((sp) => sp.id as string);
-
-  const [sessionsRes, flashRes] = await Promise.all([
-    studentPlanIds.length
-      ? supabase.from("practice_sessions").select("*").in("student_plan_id", studentPlanIds)
-      : Promise.resolve({ data: [] }),
-    studentPlanIds.length
-      ? supabase.from("flashcard_progress").select("*").in("student_plan_id", studentPlanIds)
-      : Promise.resolve({ data: [] }),
-  ]);
-
-  const sessions = asRows(sessionsRes.data);
-  const sessionIds = sessions.map((s) => s.id as string);
-
-  const attemptsRes = sessionIds.length
-    ? await supabase.from("note_attempts").select("*").in("session_id", sessionIds)
-    : { data: [] };
-
-  // Drop unused planIds to satisfy lint if needed — keep for clarity of scope
-  void planIds;
+  const rows = Object.fromEntries([...owned, ...children]) as Record<
+    (typeof OWNED_TABLES)[number] | keyof typeof CHILD_TABLES,
+    Row[]
+  >;
 
   return {
     version: DATA_EXPORT_VERSION,
@@ -186,31 +199,9 @@ export async function buildStudioExport(
       studio_policies: stripPolicySecrets(
         (policyRes.data as Record<string, unknown> | null) ?? null
       ),
-      guardians: asRows(guardiansRes.data),
-      students,
-      plans: asRows(plansRes.data),
-      lesson_slots: asRows(slotsRes.data),
-      lessons: asRows(lessonsRes.data),
-      attendance: asRows(attendanceRes.data),
-      lesson_notes: asRows(notesRes.data),
-      student_plans: studentPlans,
-      practice_sessions: sessions,
-      note_attempts: asRows(attemptsRes.data),
-      flashcard_progress: asRows(flashRes.data),
-      skill_dimensions: asRows(dimensionsRes.data),
-      skill_assessments: asRows(assessmentsRes.data),
-      invoices: asRows(invoicesRes.data),
-      invoice_items: asRows(itemsRes.data),
-      payments: asRows(paymentsRes.data),
-      // v2: music metadata only; the underlying files stay in Storage and are
-      // not part of the export file.
-      music_library_items: asRows(musicRes.data),
-      sheet_music_assignments: asRows(musicAssignmentsRes.data),
-      events: asRows(eventsRes.data),
-      event_students: asRows(eventStudentsRes.data),
-      event_rsvps: asRows(eventRsvpsRes.data),
-      credit_packages: asRows(creditPackagesRes.data),
-      credit_redemptions: asRows(creditRedemptionsRes.data),
+      // Sheet music and studio documents are details only; the uploaded files
+      // stay in Storage and are not part of the export file.
+      ...rows,
     },
   };
 }
@@ -265,7 +256,7 @@ export async function importStudioExport(
     {
       name: "studio_policies",
       rows: t.studio_policies
-        ? [{ ...t.studio_policies, teacher_id: teacherId }]
+        ? [{ ...omitEmptySecrets(t.studio_policies), teacher_id: teacherId }]
         : [],
     },
     { name: "guardians", rows: withTeacherId(t.guardians ?? [], teacherId) },
@@ -304,6 +295,29 @@ export async function importStudioExport(
     {
       name: "credit_redemptions",
       rows: withTeacherId(t.credit_redemptions ?? [], teacherId),
+    },
+    {
+      name: "studio_closures",
+      rows: withTeacherId(t.studio_closures ?? [], teacherId),
+    },
+    {
+      name: "reschedule_requests",
+      rows: withTeacherId(t.reschedule_requests ?? [], teacherId),
+    },
+    {
+      name: "practice_logs",
+      rows: withTeacherId(t.practice_logs ?? [], teacherId),
+    },
+    // An export has no files in it, so a document is only worth restoring to
+    // the account whose storage still holds its file.
+    {
+      name: "studio_documents",
+      rows: withTeacherId(
+        (t.studio_documents ?? []).filter((doc) =>
+          String(doc.storage_path ?? "").startsWith(`${teacherId}/`)
+        ),
+        teacherId
+      ),
     },
   ];
 

@@ -338,7 +338,7 @@ export function SpreadsheetImportSettings({
         </div>
       )}
 
-      {message && <p className="text-sm text-success mt-3">{message}</p>}
+      {message && <p className="text-sm text-success-strong mt-3">{message}</p>}
       {error && <p className="text-sm text-error mt-3">{error}</p>}
     </Card>
   );

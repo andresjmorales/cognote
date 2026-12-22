@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { oneToOne, toLocalDateString } from "@/lib/schedule";
 import { getPolicy } from "@/lib/server/scheduling";
+import { requestOrigin } from "@/lib/server/http";
+import { emailMoveRequestAnswer } from "@/lib/server/move-request-email";
 import { planLessonMove, findMoveConflicts } from "@/lib/reschedule";
 import { occupiesTime } from "@/lib/schedule-grid";
 import { findScheduleConflicts } from "@/lib/server/schedule-conflicts";
@@ -167,7 +169,51 @@ export async function PUT(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  return NextResponse.json(warnings.length ? { ...data, warnings } : data);
+  const familyEmailed = update.starts_at
+    ? await answerMoveRequest(req, supabase, id, user)
+    : undefined;
+
+  return NextResponse.json({
+    ...data,
+    ...(warnings.length ? { warnings } : {}),
+    ...(familyEmailed !== undefined ? { familyEmailed } : {}),
+  });
+}
+
+/**
+ * Moving a lesson answers the family's open request to move it. Returns
+ * whether they were emailed, or undefined when there was no request. The move
+ * is already saved, so nothing here may fail it.
+ */
+async function answerMoveRequest(
+  req: NextRequest,
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  lessonId: string,
+  user: { id: string; email?: string }
+): Promise<boolean | undefined> {
+  try {
+    const { data: request } = await supabase
+      .from("reschedule_requests")
+      .update({ status: "moved", resolved_at: new Date().toISOString() })
+      .eq("lesson_id", lessonId)
+      .eq("teacher_id", user.id)
+      .eq("status", "open")
+      .select("id")
+      .maybeSingle();
+    if (!request) return undefined;
+    const { emailed } = await emailMoveRequestAnswer({
+      supabase,
+      requestId: request.id,
+      teacherId: user.id,
+      teacherEmail: user.email,
+      policy: await getPolicy(supabase, user.id),
+      origin: requestOrigin(req),
+    });
+    return emailed;
+  } catch (e) {
+    console.error("answer move request:", e);
+    return false;
+  }
 }
 
 /**

@@ -3,7 +3,8 @@
 import { useCallback, useMemo } from "react";
 import { Card } from "@/components/ui/card";
 import { shuffle } from "@/lib/music";
-import { SymbolDisplay } from "./VexFlowSymbol";
+import { SymbolDisplay } from "./SymbolDisplay";
+import { SymbolMemoryAid } from "./symbol-art";
 import { TIMEOUT_ANSWER } from "./QuestionTimer";
 import {
   QuizCompleteCard,
@@ -135,10 +136,14 @@ export function SymbolQuizEngine({
                 <SymbolDisplay
                   symbolId={currentSymbol.id}
                   symbolText={currentSymbol.symbol}
+                  size={72}
                 />
               </div>
               {showHints && (
-                <p className="text-sm text-muted">{currentSymbol.definition}</p>
+                <>
+                  <p className="text-sm text-muted">{currentSymbol.definition}</p>
+                  <SymbolMemoryAid symbolId={currentSymbol.id} />
+                </>
               )}
             </>
           )}

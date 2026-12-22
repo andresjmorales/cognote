@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
-import { requestOrigin } from "@/lib/server/http";
+import { requestOrigin, readJsonObject } from "@/lib/server/http";
 import { sendInvoice } from "@/lib/server/invoice-send";
 import { invoiceDeleteError } from "@/lib/billing";
 
@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
+  const body = await readJsonObject(req);
   const action = body.action as BulkAction;
   const ids = Array.isArray(body.ids)
     ? (body.ids as unknown[]).filter((id): id is string => typeof id === "string")

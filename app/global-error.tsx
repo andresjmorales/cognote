@@ -1,14 +1,21 @@
 "use client";
 
+import { useEffect } from "react";
+import { reportClientError } from "@/lib/report-client-error";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { BRAND_ICON_SIZE } from "@/lib/ui-constants";
 
 export default function GlobalError({
+  error,
   reset,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  useEffect(() => {
+    reportClientError(error);
+  }, [error]);
+
   return (
     <html lang="en">
       <body

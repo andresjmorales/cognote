@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { fetchAllRows } from "@/lib/server/fetch-all";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { Card } from "@/components/ui/card";
 import { CopyLinkClient } from "@/components/teacher/CopyLinkClient";
@@ -27,7 +28,8 @@ import { loadCreditBalances } from "@/lib/server/credits";
 import { familyDisplayName } from "@/lib/guardians";
 import { isActiveStudentPlan } from "@/lib/student-plans";
 import { formatLabel, isActiveSheetMusicAssignment } from "@/lib/sheet-music";
-import { oneToOne } from "@/lib/schedule";
+import { addDays, oneToOne, toLocalDateString } from "@/lib/schedule";
+import { StudentPracticeLogCard } from "@/components/teacher/StudentPracticeLogCard";
 import type { MusicFormat } from "@/lib/supabase/types";
 
 interface StudentPlanSessionRow {
@@ -108,10 +110,11 @@ export default async function StudentDetailPage({
     { data: attendedLessonsData },
     { data: lessonNoteRows },
     policy,
-    { data: attempts },
+    attempts,
     streakSummary,
     creditPackages,
     { data: activeSlot },
+    { data: practiceLog },
   ] = await Promise.all([
     supabase
       .from("students")
@@ -176,12 +179,14 @@ export default async function StudentDetailPage({
     policyPending,
     // Every attempt in this student's practice sessions, filtered through the
     // join rather than by a list of session ids from the query above.
-    supabase
-      .from("note_attempts")
-      .select(
-        "note_displayed, is_correct, practice_sessions!inner ( student_plans!inner () )"
-      )
-      .eq("practice_sessions.student_plans.student_id", id),
+    fetchAllRows<NoteAttemptRow & { id: string }>(() =>
+      supabase
+        .from("note_attempts")
+        .select(
+          "id, note_displayed, is_correct, practice_sessions!inner ( student_plans!inner () )"
+        )
+        .eq("practice_sessions.student_plans.student_id", id)
+    ),
     loadStudentStreakSummary(supabase, id, policyPending),
     loadCreditBalances(supabase, user.id, policyPending, [id]),
     supabase
@@ -192,6 +197,13 @@ export default async function StudentDetailPage({
       .order("start_date", { ascending: false })
       .limit(1)
       .maybeSingle(),
+    supabase
+      .from("practice_logs")
+      .select("id, practiced_on, minutes, note")
+      .eq("student_id", id)
+      .gte("practiced_on", addDays(new Date().toISOString().slice(0, 10), -28))
+      .order("practiced_on", { ascending: false })
+      .order("created_at", { ascending: false }),
   ]);
 
   if (!student) notFound();
@@ -270,7 +282,7 @@ export default async function StudentDetailPage({
     totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : null;
 
   const noteStats: Record<string, { correct: number; total: number }> = {};
-  ((attempts ?? []) as NoteAttemptRow[]).forEach((a) => {
+  attempts.forEach((a) => {
     if (!noteStats[a.note_displayed]) {
       noteStats[a.note_displayed] = { correct: 0, total: 0 };
     }
@@ -435,6 +447,13 @@ export default async function StudentDetailPage({
 
       <StudentStreakCard summary={streakSummary} />
 
+      {policy.practice_log_enabled && (
+        <StudentPracticeLogCard
+          entries={practiceLog ?? []}
+          today={toLocalDateString(new Date(), policy.timezone)}
+        />
+      )}
+
       {/* Progress: skills + attendance */}
       <h2 className="text-lg font-semibold mb-3">Progress</h2>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
@@ -458,7 +477,7 @@ export default async function StudentDetailPage({
               <div className="grid grid-cols-2 gap-3 mb-3">
                 <div className="rounded-lg bg-surface-dim/60 p-3">
                   <div className="text-xs text-muted">Attended</div>
-                  <div className="text-xl font-bold text-success">
+                  <div className="text-xl font-bold text-success-strong">
                     {attendanceCounts.attended ?? 0}
                     <span className="text-sm font-normal text-muted">
                       {" "}

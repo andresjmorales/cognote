@@ -80,6 +80,8 @@ node scripts/extract-bravura-glyphs.js
 
 Edit the `GLYPHS` map in `scripts/extract-bravura-glyphs.js` for SMuFL code points ([SMuFL](https://w3c.github.io/smufl/gitbook/)), then run the script.
 
+Pictures made of several parts, such as a staccato dot on a note, are in `components/music/symbol-art.tsx`, keyed by symbol id.
+
 ## Docs
 
 - [README.md](README.md) — product overview, local setup, production deploy

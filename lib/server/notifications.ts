@@ -11,7 +11,8 @@ export type NotificationType =
   | "event_rsvp"
   | "welcome"
   | "invoice_drafts_ready"
-  | "family_intake";
+  | "family_intake"
+  | "reschedule_request";
 
 export async function createTeacherNotification(
   supabase: SupabaseClient,
@@ -70,7 +71,7 @@ export async function createTeacherNotification(
   });
 
   const wantEmail =
-    args.type === "portal_cancel"
+    args.type === "portal_cancel" || args.type === "reschedule_request"
       ? policy.notify_email_portal_cancel
       : args.type === "invoice_paid"
         ? policy.notify_email_invoice_paid

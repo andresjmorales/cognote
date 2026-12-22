@@ -11,6 +11,7 @@ import type { StudioPolicy } from "@/lib/schedule";
 import { oneToOne, toLocalDateString } from "@/lib/schedule";
 import type { AttendanceStatus, InvoiceStatus } from "@/lib/supabase/types";
 import { getInvoicedLessonIds } from "@/lib/server/billing";
+import { fetchAllRows } from "@/lib/server/fetch-all";
 
 export interface CreditPackageRecord extends CreditPackageInput {
   invoiceId: string;
@@ -63,24 +64,23 @@ export async function loadCreditPackages(
 ): Promise<CreditPackageRecord[]> {
   if (opts.studentIds && opts.studentIds.length === 0) return [];
 
-  let query = supabase
-    .from("credit_packages")
-    .select(
+  const rows = await fetchAllRows<PackageRow>(() => {
+    const query = supabase
+      .from("credit_packages")
+      .select(
+        `
+        id, student_id, invoice_id, credits, duration_minutes, price_cents,
+        starts_on, expires_on, created_at,
+        invoices ( status ),
+        credit_redemptions ( id, lesson_id, lessons ( lesson_date ) )
       `
-      id, student_id, invoice_id, credits, duration_minutes, price_cents,
-      starts_on, expires_on, created_at,
-      invoices ( status ),
-      credit_redemptions ( id, lesson_id, lessons ( lesson_date ) )
-    `
-    )
-    .eq("teacher_id", teacherId)
-    .order("created_at", { ascending: false });
-  if (opts.studentIds) query = query.in("student_id", opts.studentIds);
+      )
+      .eq("teacher_id", teacherId);
+    return opts.studentIds ? query.in("student_id", opts.studentIds) : query;
+  });
+  rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
 
-  const { data, error } = await query;
-  if (error) throw new Error(error.message);
-
-  return ((data ?? []) as PackageRow[]).map((row) => {
+  return rows.map((row) => {
     const invoiceStatus = oneToOne(row.invoices)?.status ?? "void";
     const redemptions = (row.credit_redemptions ?? [])
       .map((r) => ({
@@ -112,12 +112,13 @@ export async function getRedeemedLessonIds(
   supabase: SupabaseClient,
   teacherId: string
 ): Promise<Set<string>> {
-  const { data, error } = await supabase
-    .from("credit_redemptions")
-    .select("lesson_id")
-    .eq("teacher_id", teacherId);
-  if (error) throw new Error(error.message);
-  return new Set((data ?? []).map((r) => r.lesson_id as string));
+  const rows = await fetchAllRows<{ id: string; lesson_id: string }>(() =>
+    supabase
+      .from("credit_redemptions")
+      .select("id, lesson_id")
+      .eq("teacher_id", teacherId)
+  );
+  return new Set(rows.map((r) => r.lesson_id));
 }
 
 /** Everything derivePeriodItems needs to apply credits. */
@@ -200,26 +201,28 @@ export async function loadCreditBalances(
       (min, p) => (p.startsOn < min ? p.startsOn : min),
       usable[0].startsOn
     );
-    const [lessonsRes, redeemed, invoiced] = await Promise.all([
-      supabase
-        .from("lessons")
-        .select(
+    const usableStudentIds = [...new Set(usable.map((p) => p.studentId))];
+    const [lessons, redeemed, invoiced] = await Promise.all([
+      fetchAllRows<PendingLessonRow>(() =>
+        supabase
+          .from("lessons")
+          .select(
+            `
+            id, student_id, lesson_date, starts_at, duration_minutes, makeup_for,
+            students ( guardian_id ),
+            attendance!lesson_id ( status, notice_at )
           `
-          id, student_id, lesson_date, starts_at, duration_minutes, makeup_for,
-          students ( guardian_id ),
-          attendance!lesson_id ( status, notice_at )
-        `
-        )
-        .eq("teacher_id", teacherId)
-        .in("student_id", [...new Set(usable.map((p) => p.studentId))])
-        .gte("lesson_date", earliest),
+          )
+          .eq("teacher_id", teacherId)
+          .in("student_id", usableStudentIds)
+          .gte("lesson_date", earliest)
+      ),
       getRedeemedLessonIds(supabase, teacherId),
       getInvoicedLessonIds(supabase, teacherId),
     ]);
-    if (lessonsRes.error) throw new Error(lessonsRes.error.message);
 
     const candidates: CreditCandidate[] = [];
-    for (const row of (lessonsRes.data ?? []) as PendingLessonRow[]) {
+    for (const row of lessons) {
       const attendance = oneToOne(row.attendance);
       if (!attendance) continue;
       if (!oneToOne(row.students)?.guardian_id) continue;

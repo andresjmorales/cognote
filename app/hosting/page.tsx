@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { BRAND_ICON_SIZE } from "@/lib/ui-constants";
 import { isHostedCheckoutConfigured } from "@/lib/hosted-billing/stripe";
 
-export const metadata = { title: "Hosting options — CogNote" };
+export const metadata = { title: "Hosting options" };
 
 function PageChrome({ children }: { children: React.ReactNode }) {
   return (

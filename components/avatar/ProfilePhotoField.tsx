@@ -221,7 +221,7 @@ export function ProfilePhotoField({
       {message && (
         <p
           className={`text-xs max-w-[5.5rem] text-center ${
-            message.type === "success" ? "text-success" : "text-error"
+            message.type === "success" ? "text-success-strong" : "text-error"
           }`}
         >
           {message.text}

@@ -8,14 +8,14 @@ import {
   type FamilyContact,
 } from "@/lib/guardians";
 import { getPolicy } from "@/lib/server/scheduling";
-import { requestOrigin } from "@/lib/server/http";
+import { requestOrigin, readJsonObject } from "@/lib/server/http";
 
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id: musicItemId } = await params;
-  const body = await req.json();
+  const body = await readJsonObject(req);
   const studentId = body.studentId as string | undefined;
   const notifyFamily = Boolean(body.notifyFamily);
   const assignmentNote =

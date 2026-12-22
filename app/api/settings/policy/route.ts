@@ -12,6 +12,7 @@ import {
 import type { AiProviderId } from "@/lib/ai/provider";
 import { isNamingSystem } from "@/lib/symbols";
 import { isValidPaymentQrDataUrl } from "@/lib/payment-qr";
+import { readJsonObject } from "@/lib/server/http";
 
 /**
  * Must match the CHECK constraint on studio_policies.bcc_email. The allowed
@@ -82,7 +83,7 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
+  const body = await readJsonObject(req);
 
   if (body.timezone) {
     const { isValidTimezone } = await import("@/lib/timezones");
@@ -343,6 +344,18 @@ export async function PUT(req: NextRequest) {
     }),
     ...(body.streakCountFlashcards !== undefined && {
       streak_count_flashcards: Boolean(body.streakCountFlashcards),
+    }),
+    ...(body.streakCountPracticeLog !== undefined && {
+      streak_count_practice_log: Boolean(body.streakCountPracticeLog),
+    }),
+    ...(body.lessonRemindersEnabled !== undefined && {
+      lesson_reminders_enabled: Boolean(body.lessonRemindersEnabled),
+    }),
+    ...(body.rescheduleRequestsEnabled !== undefined && {
+      reschedule_requests_enabled: Boolean(body.rescheduleRequestsEnabled),
+    }),
+    ...(body.practiceLogEnabled !== undefined && {
+      practice_log_enabled: Boolean(body.practiceLogEnabled),
     }),
   };
 

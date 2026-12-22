@@ -28,6 +28,11 @@
 
   --color-success: #6bcb77;
   --color-success-light: #a8e6a3;
+  /* Text on the green and gold fills, and green and gold text on the page. */
+  --color-success-contrast: #10301a;
+  --color-success-strong: #23702f;
+  --color-warning-contrast: #1a1a2e;
+  --color-accent-strong: #7d5a08;
   --color-error: #b23a48;
   --color-error-light: #f0aca1;
   --color-error-contrast: #ffffff;
@@ -68,6 +73,8 @@ body {
 
   --color-success: #6bcb77;
   --color-success-light: #3d7a45;
+  --color-success-strong: #6bcb77;
+  --color-accent-strong: #d4a843;
   --color-error: #e07a6a;
   --color-error-light: #8a4540;
   --color-error-contrast: #1a0b08;

@@ -3,11 +3,11 @@ import { createClient, createServiceClient, getSessionUser } from "@/lib/supabas
 import {
   LICENSE_LABELS,
   parseTags,
-  type MusicLicenseCode,
 } from "@/lib/sheet-music";
 import { SHEET_MUSIC_BUCKET } from "@/lib/sheet-music";
+import { readJsonObject } from "@/lib/server/http";
 
-const LICENSE_CODES = new Set(Object.keys(LICENSE_LABELS) as MusicLicenseCode[]);
+const LICENSE_CODES = new Set(Object.keys(LICENSE_LABELS));
 
 export async function PATCH(
   req: NextRequest,
@@ -20,7 +20,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
+  const body = await readJsonObject(req);
   const updates: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
   };

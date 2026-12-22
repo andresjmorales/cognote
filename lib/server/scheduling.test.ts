@@ -38,7 +38,13 @@ const SLOT: SlotRow = {
  * Stub answering materializeLessons' four reads, recording any upsert. The
  * occurrence-key read is told apart by its select list.
  */
-function stubClient(existingKeys: { slot_id: string; lesson_date: string }[]) {
+function stubClient(
+  existingKeys: { slot_id: string; lesson_date: string }[],
+  closures: { data: unknown; error: { code?: string; message: string } | null } = {
+    data: [],
+    error: null,
+  }
+) {
   const upserts: OccurrenceInsert[][] = [];
   const result = (data: unknown) => ({ data, error: null });
   const client = {
@@ -53,12 +59,15 @@ function stubClient(existingKeys: { slot_id: string; lesson_date: string }[]) {
         not: () => builder,
         gte: () => builder,
         lte: () => builder,
+        order: () => builder,
+        limit: () => builder,
         maybeSingle: async () => result(null),
         upsert(rows: OccurrenceInsert[]) {
           upserts.push(rows);
           return Promise.resolve(result(null));
         },
         then(resolve: (value: unknown) => unknown) {
+          if (table === "studio_closures") return Promise.resolve(closures).then(resolve);
           if (table === "lesson_slots") return Promise.resolve(result([SLOT])).then(resolve);
           if (columns === "slot_id, lesson_date") {
             return Promise.resolve(result(existingKeys)).then(resolve);
@@ -114,5 +123,32 @@ describe("materializeLessons", () => {
     await materializeLessons(client, TEACHER_ID, "2026-01-01", "2026-01-14", DEFAULT_POLICY);
     expect(upserts).toHaveLength(1);
     expect(upserts[0].map((row) => row.lesson_date)).toEqual(["2026-01-12"]);
+  });
+});
+
+describe("studio closures", () => {
+  const JANUARY = ["2026-01-05", "2026-01-12", "2026-01-19", "2026-01-26"];
+  const created = async (closures: Parameters<typeof stubClient>[1]) => {
+    const { client, upserts } = stubClient([], closures);
+    await materializeLessons(client, TEACHER_ID, "2026-01-01", "2026-01-31", DEFAULT_POLICY);
+    return upserts.flat().map((row) => row.lesson_date);
+  };
+
+  it("creates no lessons on closed days, first and last day included", async () => {
+    const closure = { id: "c", title: "", start_date: "2026-01-12", end_date: "2026-01-19" };
+    expect(await created({ data: [closure], error: null })).toEqual([
+      "2026-01-05",
+      "2026-01-26",
+    ]);
+  });
+
+  it("creates nothing when closures can't be read, rather than a holiday lesson", async () => {
+    expect(await created({ data: null, error: { message: "timeout" } })).toEqual([]);
+  });
+
+  it("carries on while the closures table does not exist yet", async () => {
+    expect(
+      await created({ data: null, error: { code: "PGRST205", message: "missing" } })
+    ).toEqual(JANUARY);
   });
 });

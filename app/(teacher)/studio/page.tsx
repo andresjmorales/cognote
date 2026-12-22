@@ -1,5 +1,8 @@
 import { createClient, getSessionUser } from "@/lib/supabase/server";
-import { getPolicy } from "@/lib/server/scheduling";
+import { fetchClosures, getPolicy } from "@/lib/server/scheduling";
+import { addDays } from "@/lib/schedule";
+import { FamilyFeaturesForm } from "@/components/teacher/settings/FamilyFeaturesForm";
+import { StudioClosures } from "@/components/teacher/settings/StudioClosures";
 import { StudioSettingsForm } from "@/components/teacher/settings/StudioSettingsForm";
 import { PolicySettings } from "@/components/teacher/schedule/PolicySettings";
 import { BillingSettingsForm } from "@/components/teacher/settings/BillingSettingsForm";
@@ -14,8 +17,12 @@ export default async function StudioPage() {
 
   if (!user) return null;
 
-  const [policy, { data: documentRows }] = await Promise.all([
+  // Closures that ended yesterday or earlier are history; a day's slack covers
+  // any timezone.
+  const yesterday = addDays(new Date().toISOString().slice(0, 10), -1);
+  const [policy, closures, { data: documentRows }] = await Promise.all([
     getPolicy(supabase, user.id),
+    fetchClosures(supabase, user.id, yesterday),
     supabase
       .from("studio_documents")
       .select(
@@ -48,7 +55,8 @@ export default async function StudioPage() {
         <h1 className="text-2xl font-bold">Studio</h1>
         <p className="text-muted text-sm mt-1">
           Your studio name, lesson lengths, cancellation and make-up policy,
-          rates, practice streaks, and your studio documents. These drive
+          rates, closures, family options, practice streaks, and your studio
+          documents. These drive
           scheduling, invoices, and what families see on their portal.
         </p>
       </div>
@@ -57,6 +65,8 @@ export default async function StudioPage() {
         <StudioSettingsForm policy={clientPolicy} />
         <PolicySettings policy={clientPolicy} defaultOpen />
         <BillingSettingsForm policy={clientPolicy} />
+        <StudioClosures closures={closures} />
+        <FamilyFeaturesForm policy={clientPolicy} />
         <StreakSettingsForm policy={clientPolicy} />
         <StudioDocuments documents={documents} />
       </div>

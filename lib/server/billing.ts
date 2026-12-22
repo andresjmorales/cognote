@@ -16,6 +16,7 @@ import { loadCreditInputs, recordRedemptions } from "@/lib/server/credits";
 import type { StudioPolicy } from "@/lib/schedule";
 import { oneToOne } from "@/lib/schedule";
 import type { AttendanceStatus } from "@/lib/supabase/types";
+import { fetchAllRows } from "@/lib/server/fetch-all";
 
 interface LessonRow {
   id: string;
@@ -106,24 +107,25 @@ export async function getInvoicedLessonIds(
   teacherId: string,
   opts?: { exceptInvoiceId?: string; kind?: "lesson" | "travel" }
 ): Promise<Set<string>> {
-  const { data, error } = await supabase
-    .from("invoice_items")
-    .select("lesson_id, invoices!inner ( id, teacher_id, status )")
-    .not("lesson_id", "is", null)
-    .eq("kind", opts?.kind ?? "lesson")
-    .eq("invoices.teacher_id", teacherId)
-    .in("invoices.status", ["draft", "sent", "paid"]);
-
-  if (error) throw new Error(error.message);
+  // Paged: a studio's whole billing history, and a lesson missing from the
+  // answer would be offered for billing again.
+  const rows = await fetchAllRows<{
+    id: string;
+    lesson_id: string | null;
+    invoices: { id: string } | { id: string }[] | null;
+  }>(() =>
+    supabase
+      .from("invoice_items")
+      .select("id, lesson_id, invoices!inner ( id, teacher_id, status )")
+      .not("lesson_id", "is", null)
+      .eq("kind", opts?.kind ?? "lesson")
+      .eq("invoices.teacher_id", teacherId)
+      .in("invoices.status", ["draft", "sent", "paid"])
+  );
 
   const ids = new Set<string>();
-  for (const row of data ?? []) {
-    const invoice = oneToOne(
-      row.invoices as
-        | { id: string; status: string }
-        | { id: string; status: string }[]
-        | null
-    );
+  for (const row of rows) {
+    const invoice = oneToOne(row.invoices);
     if (!invoice) continue;
     if (opts?.exceptInvoiceId && invoice.id === opts.exceptInvoiceId) continue;
     if (row.lesson_id) ids.add(row.lesson_id);
@@ -143,28 +145,29 @@ export async function derivePeriodItems(
   policy: StudioPolicy,
   options: DerivePeriodOptions = {}
 ): Promise<DerivedPeriod> {
-  const { data: lessons, error } = await supabase
-    .from("lessons")
-    .select(
+  const lessons = await fetchAllRows<LessonRow>(() =>
+    supabase
+      .from("lessons")
+      .select(
+        `
+        id, student_id, lesson_date, starts_at, duration_minutes, makeup_for, slot_id, is_home_visit,
+        students ( id, name, guardian_id, default_rate_cents, travel_fee_cents ),
+        lesson_slots ( rate_cents ),
+        attendance!lesson_id ( status, notice_at )
       `
-      id, student_id, lesson_date, starts_at, duration_minutes, makeup_for, slot_id, is_home_visit,
-      students ( id, name, guardian_id, default_rate_cents, travel_fee_cents ),
-      lesson_slots ( rate_cents ),
-      attendance!lesson_id ( status, notice_at )
-    `
-    )
-    .eq("teacher_id", teacherId)
-    .gte("lesson_date", periodStart)
-    .lte("lesson_date", periodEnd)
-    .order("lesson_date");
-
-  if (error) throw new Error(error.message);
+      )
+      .eq("teacher_id", teacherId)
+      .gte("lesson_date", periodStart)
+      .lte("lesson_date", periodEnd)
+  );
+  // Pages come back in id order; invoices list lessons by date.
+  lessons.sort((a, b) => a.starts_at.localeCompare(b.starts_at));
 
   const exclude = options.excludeLessonIds ?? new Set<string>();
   let skippedAlreadyInvoiced = 0;
   const inputs: BillableLessonInput[] = [];
 
-  for (const raw of (lessons ?? []) as LessonRow[]) {
+  for (const raw of lessons) {
     const attendance = oneToOne(raw.attendance);
     if (!attendance) continue;
     const student = oneToOne(raw.students);

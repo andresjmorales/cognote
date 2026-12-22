@@ -45,7 +45,7 @@ import type { WeekEvent, WeekLesson } from "./WeekView";
 export const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export const STATUS_STYLES: Record<AttendanceStatus, string> = {
-  attended: "bg-success/10 text-success",
+  attended: "bg-success/10 text-success-strong",
   teacher_cancel: "bg-warning/20 text-foreground",
   student_cancel: "bg-warning/20 text-foreground",
   no_show: "bg-error/10 text-error",
@@ -1098,7 +1098,7 @@ export function WeekGridView({
                         >
                           {!isDense && (
                             <>
-                              <div className="truncate text-xs font-semibold uppercase tracking-wide text-accent">
+                              <div className="truncate text-xs font-semibold uppercase tracking-wide text-accent-strong">
                                 Event
                               </div>
                               <div className="truncate text-xs font-semibold">
@@ -1332,7 +1332,7 @@ export function WeekGridView({
                             className={`absolute min-w-0 overflow-hidden rounded-lg border px-1.5 py-1 text-xs font-semibold ${
                               activePreview.conflictMessage
                                 ? "border-warning bg-warning/20 text-foreground"
-                                : "border-success bg-success/10 text-success"
+                                : "border-success bg-success/10 text-success-strong"
                             }`}
                             style={{
                               ...gridCardStyle(segment, range.startMinutes),

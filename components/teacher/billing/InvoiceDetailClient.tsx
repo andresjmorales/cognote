@@ -481,7 +481,7 @@ export function InvoiceDetailClient({
             flash.tone === "error"
               ? "text-error"
               : flash.tone === "warn"
-                ? "text-warning"
+                ? "text-accent-strong"
                 : "text-muted"
           }`}
           role={flash.tone === "error" ? "alert" : undefined}

@@ -8,7 +8,7 @@ import {
   type FamilyContact,
 } from "@/lib/guardians";
 import { getPolicy } from "@/lib/server/scheduling";
-import { requestOrigin } from "@/lib/server/http";
+import { requestOrigin, readJsonObject } from "@/lib/server/http";
 import { formatLessonTime, formatLessonDate, ATTENDANCE_LABELS, oneToOne } from "@/lib/schedule";
 import type { AttendanceStatus } from "@/lib/supabase/types";
 
@@ -33,7 +33,7 @@ export async function PUT(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const payload = await req.json();
+  const payload = await readJsonObject(req);
 
   // Emailing needs the studio policy; load it alongside the lesson.
   const [{ data: lesson }, loadedPolicy] = await Promise.all([

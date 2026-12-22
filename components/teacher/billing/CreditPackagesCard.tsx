@@ -39,7 +39,7 @@ export interface CreditPackageView {
 
 const STATE_LABELS: Record<CreditPackageState, { text: string; className: string }> = {
   pending: { text: "Invoice not sent", className: "bg-warning/20 text-foreground" },
-  active: { text: "Active", className: "bg-success/15 text-success" },
+  active: { text: "Active", className: "bg-success/15 text-success-strong" },
   used_up: { text: "Used up", className: "bg-surface-dim text-muted" },
   expired: { text: "Expired", className: "bg-surface-dim text-muted" },
 };

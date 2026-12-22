@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 const inputClass =
   "w-full px-3 py-2 rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm";
 
+const labelClass = "flex flex-col gap-1 text-xs text-muted";
+
 export function AddStudentForm({
   guardians = [],
 }: {
@@ -93,26 +95,31 @@ export function AddStudentForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-      <input
-        type="text"
-        placeholder="Student name"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        className={inputClass}
-        required
-      />
-      <select
-        value={guardianId}
-        onChange={(e) => setGuardianId(e.target.value)}
-        className={inputClass}
-      >
-        <option value="">New contact / family (or none)</option>
-        {guardians.map((g) => (
-          <option key={g.id} value={g.id}>
-            {g.name}
-          </option>
-        ))}
-      </select>
+      <label className={labelClass}>
+        Student name
+        <input
+          type="text"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className={inputClass}
+          required
+        />
+      </label>
+      <label className={labelClass}>
+        Family
+        <select
+          value={guardianId}
+          onChange={(e) => setGuardianId(e.target.value)}
+          className={inputClass}
+        >
+          <option value="">New contact / family (or none)</option>
+          {guardians.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
+            </option>
+          ))}
+        </select>
+      </label>
 
       {!linkExisting && (
         <div className="space-y-2 rounded-lg border border-border p-3">
@@ -129,38 +136,39 @@ export function AddStudentForm({
             />
             Adult student (bills / portal to self)
           </label>
-          <input
-            type="text"
-            placeholder={
-              adultSelf
-                ? "Contact name (optional; defaults to student)"
-                : wantsPortal
-                  ? "Parent / guardian name (required)"
-                  : "Parent / guardian name"
-            }
-            value={contactName}
-            onChange={(e) => setContactName(e.target.value)}
-            className={inputClass}
-            required={wantsPortal && !adultSelf}
-          />
-          <input
-            type="email"
-            placeholder="Email"
-            value={contactEmail}
-            onChange={(e) => setContactEmail(e.target.value)}
-            className={inputClass}
-          />
-          <input
-            type="tel"
-            placeholder="Phone"
-            value={contactPhone}
-            onChange={(e) => setContactPhone(e.target.value)}
-            className={inputClass}
-          />
+          <label className={labelClass}>
+            {adultSelf ? "Contact name" : "Parent or guardian name"}
+            <input
+              type="text"
+              placeholder={adultSelf ? "Optional; defaults to student" : undefined}
+              value={contactName}
+              onChange={(e) => setContactName(e.target.value)}
+              className={inputClass}
+              required={wantsPortal && !adultSelf}
+            />
+          </label>
+          <label className={labelClass}>
+            Email
+            <input
+              type="email"
+              value={contactEmail}
+              onChange={(e) => setContactEmail(e.target.value)}
+              className={inputClass}
+            />
+          </label>
+          <label className={labelClass}>
+            Phone
+            <input
+              type="tel"
+              value={contactPhone}
+              onChange={(e) => setContactPhone(e.target.value)}
+              className={inputClass}
+            />
+          </label>
         </div>
       )}
 
-      <label className="flex flex-col gap-1 text-xs text-muted">
+      <label className={labelClass}>
         Birthday (optional)
         <input
           type="date"

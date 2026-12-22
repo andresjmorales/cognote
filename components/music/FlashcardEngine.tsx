@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import { SoundToggle, usePlayNotes } from "./note-sound";
 import { StaffRenderer } from "./StaffRenderer";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -11,7 +12,9 @@ import {
   nextReviewState,
 } from "@/lib/srs";
 import { noteName, displayNoteName, displayKeySignatureName, shuffle, KEY_SIGNATURES } from "@/lib/music";
-import { SymbolDisplay } from "./VexFlowSymbol";
+import { keyTriad, soundingMidi } from "@/lib/note-sound";
+import { SymbolDisplay } from "./SymbolDisplay";
+import { SymbolMemoryAid } from "./symbol-art";
 import type { FlashcardItem } from "@/lib/flashcards";
 
 export type { FlashcardItem };
@@ -47,6 +50,8 @@ export function FlashcardEngine({
   const [flipped, setFlipped] = useState(false);
   const [graduated, setGraduated] = useState(0);
   const total = initialCards.length;
+  const playNotes = usePlayNotes();
+  const hasSound = initialCards.some((c) => c.itemType !== "symbol");
 
   const vexKeySig = KEY_SIGNATURES[keySignature] ?? "C";
   const current = queue[0] ?? null;
@@ -58,7 +63,12 @@ export function FlashcardEngine({
   const flip = useCallback(() => {
     ratingLockRef.current = false;
     setFlipped(true);
-  }, []);
+    if (current?.itemType === "note") {
+      playNotes([soundingMidi(current.note, keySignature)]);
+    } else if (current?.itemType === "key_signature") {
+      playNotes(keyTriad(current.keyName));
+    }
+  }, [current, keySignature, playNotes]);
 
   const handleRating = useCallback(
     (rating: SRSRating) => {
@@ -122,8 +132,13 @@ export function FlashcardEngine({
 
   return (
     <div className="max-w-lg w-full mx-auto font-[family-name:var(--font-nunito)] flex flex-col">
-      <div className="text-center text-sm text-muted mb-2">
+      <div className="relative flex items-center justify-center text-sm text-muted mb-2 min-h-6">
         {graduated} of {total}
+        {hasSound && (
+          <span className="absolute right-0">
+            <SoundToggle />
+          </span>
+        )}
       </div>
 
       <div className="h-2 bg-surface-dim rounded-full overflow-hidden mb-4">
@@ -188,12 +203,17 @@ export function FlashcardEngine({
           ) : (
             <>
               <div className="py-4 flex flex-col items-center justify-center">
-                <SymbolDisplay symbolId={current.symbolId} symbolText={current.symbol} />
+                <SymbolDisplay
+                  symbolId={current.symbolId}
+                  symbolText={current.symbol}
+                  size={72}
+                />
               </div>
               {flipped && (
                 <div className="text-center pb-2">
                   <div className="text-3xl font-bold text-primary">{current.term}</div>
                   <div className="text-base text-muted mt-1">{current.definition}</div>
+                  <SymbolMemoryAid symbolId={current.symbolId} />
                 </div>
               )}
             </>

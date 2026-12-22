@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { ensureTeacherForAuthUser } from "@/lib/server/ensure-teacher";
+import { readJsonObject } from "@/lib/server/http";
 
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
@@ -12,7 +13,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
 
-  const { displayName, timezone } = await req.json();
+  const { displayName, timezone } = await readJsonObject(req);
   const serviceClient = createServiceClient();
   const tz = typeof timezone === "string" ? timezone : null;
 

@@ -1,6 +1,7 @@
 import { createClient, getSessionUserId } from "@/lib/supabase/server";
 import { fetchOverlappingLessons } from "@/lib/server/schedule-lessons";
 import {
+  fetchClosures,
   fetchOccurrenceKeys,
   fetchRescheduledFrom,
   getPolicy,
@@ -24,6 +25,12 @@ import { WeekView, type WeekLesson } from "@/components/teacher/schedule/WeekVie
 import { BulkAttendancePanel } from "@/components/teacher/schedule/BulkAttendancePanel";
 import { SlotManager } from "@/components/teacher/schedule/SlotManager";
 import { MakeupPanel, type MakeupCredit } from "@/components/teacher/schedule/MakeupPanel";
+import {
+  MoveRequestsPanel,
+  type MoveRequest,
+} from "@/components/teacher/schedule/MoveRequestsPanel";
+import { closuresBetween, formatClosureDates } from "@/lib/closures";
+import { familyDisplayName } from "@/lib/guardians";
 import { formatEventDateKey } from "@/lib/events";
 import Link from "next/link";
 
@@ -63,6 +70,8 @@ export default async function SchedulePage({
     studentsRes,
     attendanceRes,
     redeemedRes,
+    closures,
+    moveRequestsRes,
   ] = await Promise.all([
       getPolicy(supabase, userId),
       // Also the slots to materialize from (inactive ones are skipped).
@@ -92,6 +101,16 @@ export default async function SchedulePage({
         .select("makeup_for")
         .eq("teacher_id", userId)
         .not("makeup_for", "is", null),
+      fetchClosures(supabase, userId, keysFrom, keysTo).catch(() => []),
+      supabase
+        .from("reschedule_requests")
+        .select(
+          "id, message, created_at, guardians ( name, family_name ), lessons!inner ( id, starts_at, duration_minutes, students ( name ), attendance!lesson_id ( id ) )"
+        )
+        .eq("teacher_id", userId)
+        .eq("status", "open")
+        .gte("lessons.starts_at", new Date().toISOString())
+        .order("created_at"),
     ]);
 
   const today = toLocalDateString(new Date(), policy.timezone);
@@ -113,7 +132,8 @@ export default async function SchedulePage({
       moved,
       weekStart,
       matTo,
-      policy.timezone
+      policy.timezone,
+      closures
     ),
     existing
   );
@@ -243,6 +263,35 @@ export default async function SchedulePage({
       durationMinutes: a.lesson!.duration_minutes,
     }));
 
+  // A request for a lesson that has since been cancelled needs no answer.
+  const moveRequests: MoveRequest[] = (moveRequestsRes.data ?? []).flatMap((r) => {
+    const lesson = oneToOne(
+      r.lessons as unknown as {
+        id: string;
+        starts_at: string;
+        duration_minutes: number;
+        students: { name: string } | null;
+        attendance: { id: string }[] | { id: string } | null;
+      } | null
+    );
+    if (!lesson || oneToOne(lesson.attendance)) return [];
+    const family = oneToOne(
+      r.guardians as unknown as { name: string; family_name: string | null } | null
+    );
+    return [
+      {
+        id: r.id,
+        message: r.message,
+        familyName: family ? familyDisplayName(family) : "Family",
+        studentName: lesson.students?.name ?? "Student",
+        lessonId: lesson.id,
+        startsAt: lesson.starts_at,
+        week: startOfWeek(toLocalDateString(new Date(lesson.starts_at), policy.timezone)),
+      },
+    ];
+  });
+  const weekClosures = closuresBetween(closures, weekStart, weekEnd);
+
   return (
     <div>
       <div className="mb-6">
@@ -252,6 +301,20 @@ export default async function SchedulePage({
           lessons come from the recurring slots below.
         </p>
       </div>
+
+      <MoveRequestsPanel requests={moveRequests} timezone={policy.timezone} />
+
+      {weekClosures.map((closure) => (
+        <p
+          key={closure.id}
+          className="text-sm rounded-lg bg-accent/15 text-accent-strong px-3 py-2 mb-4"
+        >
+          <span className="font-semibold">
+            Studio closed{closure.title && `: ${closure.title}`}
+          </span>{" "}
+          · {formatClosureDates(closure)}
+        </p>
+      ))}
 
       <WeekView
         weekStart={weekStart}
@@ -282,7 +345,8 @@ export default async function SchedulePage({
         <div className="space-y-6">
           <MakeupPanel credits={credits} timezone={policy.timezone} />
           <p className="text-sm text-muted">
-            Cancellation window, make-up rules, and time blocks live in{" "}
+            Closures, cancellation window, make-up rules, and time blocks live
+            in{" "}
             <Link href="/studio" className="text-primary hover:underline">
               Studio
             </Link>

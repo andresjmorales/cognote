@@ -67,9 +67,9 @@ export function RecentSessionsList({ sessions }: { sessions: SessionRow[] }) {
                   <span
                     className={
                       pct >= 80
-                        ? "text-success font-medium"
+                        ? "text-success-strong font-medium"
                         : pct >= 50
-                          ? "text-warning font-medium"
+                          ? "text-accent-strong font-medium"
                           : "text-error font-medium"
                     }
                   >

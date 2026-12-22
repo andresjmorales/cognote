@@ -18,6 +18,9 @@ export function StreakSettingsForm({ policy }: { policy: StudioPolicy }) {
   const [countFlashcards, setCountFlashcards] = useState(
     policy.streak_count_flashcards
   );
+  const [countPracticeLog, setCountPracticeLog] = useState(
+    policy.streak_count_practice_log
+  );
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -31,6 +34,7 @@ export function StreakSettingsForm({ policy }: { policy: StudioPolicy }) {
         streakCountQuiz: countQuiz,
         streakCountFreePractice: countFreePractice,
         streakCountFlashcards: countFlashcards,
+        streakCountPracticeLog: countPracticeLog,
       }),
     });
     setBusy(false);
@@ -96,6 +100,16 @@ export function StreakSettingsForm({ policy }: { policy: StudioPolicy }) {
               />
               Flashcard reviews
             </label>
+            {policy.practice_log_enabled && (
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={countPracticeLog}
+                  onChange={(e) => setCountPracticeLog(e.target.checked)}
+                />
+                Days in the practice log
+              </label>
+            )}
           </fieldset>
         )}
 

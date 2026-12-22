@@ -399,7 +399,7 @@ function KeyField({
       <span className="block text-xs font-semibold text-muted mb-1">
         {label}
         {configured && !clear && (
-          <span className="ml-2 font-normal text-success">configured</span>
+          <span className="ml-2 font-normal text-success-strong">configured</span>
         )}
       </span>
       <input

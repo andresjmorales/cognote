@@ -66,12 +66,15 @@ Two surfaces, one platform:
 - **Students & families** — student CRM with structured guardian/family records; siblings share one family and one portal link; adding a student with email/phone (or adult-self) creates a singleton family automatically; optional “practicing since” (year or exact date)
 - **Scheduling & attendance** — recurring weekly lesson slots with a weekly teacher view; tap a lesson to mark attendance (attended / teacher cancel / student cancel / no-show) and jot a note. Student cancels ask when notice was given (for billing/make-ups). Bulk mark for Attended / No-show / Teacher cancelled. Slots store local time + studio timezone, so a 4:00 PM Tuesday lesson stays 4:00 PM across DST shifts
 - **Policy-driven make-ups** — make-up credits derive from attendance × your studio policy (cancellation window, which statuses earn credit, expiry); rescheduling links each make-up to the originating cancellation
+- **Studio closures** — block off a day, a week or a vacation under Studio (nothing closes on its own); weekly lessons on those days come off the schedule and the closure shows on the portal
+- **Family options (opt-in)** — three Studio toggles, all off by default: day-before lesson reminder emails, requests to move a lesson from the portal (you pick the new time or decline, and the family is emailed), and a practice log families fill in, which can count toward streaks
 - **Lesson notes home** — private + family-facing fields; "Save & Email Family" sends the family note via email and posts it to the portal
 - **Notifications** — in-app bell for portal cancellations and Stripe payments; optional email receipt when an invoice is paid online (Account settings → Notifications)
 - **Billing & invoices** — generate drafts from attendance × your billability policy and rates (slot → student → studio; default rate basis is per-hour); edit, send PDF by email, mark paid, export payments CSV; family portal shows invoice history
 - **Prepaid lesson credits** — sell a family a package such as "10 × 30-min lessons" from the student page; the sale is a normal invoice. Billable lessons of that length use a credit instead of being invoiced, and bill as usual once credits run out. Optional expiry date; the portal shows credits left
 - **Payments (optional)** — manual by default (Zelle/Venmo/cash instructions); optional bring-your-own Stripe Checkout links + webhook
 - **Studio settings** — studio name, lesson time blocks, cancellation/make-up policy, rates, practice streaks, and private studio documents (policies, contracts, syllabi; optionally shared to the family portal) under Studio; timezone, notifications, spreadsheet import, optional BYO AI, and data export/import under Account; payment provider under Billing → Payment settings; plus an "About the Studio" section shown on the portal
+- **Account deletion** — teachers can permanently delete their account and all its data from Account settings, after confirming their password
 - **Skills & progress tracking** — rate students 1–5 across teacher-defined skill dimensions (Musicianship, Rhythm, Sight Reading, ...); radar chart of current levels, trend lines over time, attendance summary, and an optional level anchor (RCM, Faber)
 - **Customizable lesson plans** — three plan types: note identification (C2–C7, both clefs), key signature identification, and musical symbols & concepts; reusable templates assigned in one click; optional organizational labels (Easy / Intermediate / Advanced / Fundamentals or custom)
 - **Timed quizzes** — optional per-question time limit (5–60 seconds) on any plan
@@ -87,6 +90,7 @@ Two surfaces, one platform:
 - **Quiz mode** — multiple-choice note identification or symbol/concept questions with immediate feedback and score tracking
 - **Free practice** — unlimited questions, no pressure, no timer
 - **Flashcard mode** — spaced repetition (SM-2, same algorithm as Anki) for both notes and symbols, with kid-friendly emoji ratings
+- **Note sounds** — notes and key signatures play after each answer or flip, with a speaker button to turn them off
 - **Zero friction** — open the link, tap "Start", begin practicing. No account needed
 
 ### Family Portal (Parents)
@@ -100,6 +104,7 @@ Two surfaces, one platform:
 - Real staff rendering with [VexFlow](https://www.vexflow.com/) — treble and bass clefs, key signatures, accidentals, ledger lines
 - Clean, large notation sized for tablet screens
 - **Standalone symbol SVGs** — clefs, notes, rests, dynamics, articulations, and more are rendered from pre-extracted Bravura (SMuFL) vector paths in `public/symbols/`. No runtime font loading; consistent on all devices including iOS (no "tofu" from missing Unicode music fonts)
+- Symbols that need context are drawn in it: articulations on a note, ties and slurs on a staff, and whole and half rests on their line, with a top-hat memory aid
 - Built-in library of 40+ musical symbols and concepts across 7 categories
 
 Flashcard rating details: [notes/spaced-repetition.md](notes/spaced-repetition.md). Layout, schema, and APIs: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -224,7 +229,7 @@ Connect the GitHub repo and set:
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes | Cloud service_role (server only) |
 | `TOKEN_ENCRYPTION_KEY` | Yes | 32-byte hex; can reuse local or generate new |
 | `EMAIL_PROVIDER` / `RESEND_API_KEY` / `EMAIL_FROM_ADDRESS` | Recommended | See email below |
-| `CRON_SECRET` | Recommended on hosted / if using cron | Bearer token for `/api/cron/*` (Vercel Cron sends it automatically when set). Event reminders run once daily. |
+| `CRON_SECRET` | Recommended on hosted / if using cron | Bearer token for `/api/cron/*` (Vercel Cron sends it automatically when set). Reminder and invoice jobs run once daily. |
 | `NEXT_PUBLIC_BETA_ONLY` | Optional | `true` shows beta code + waitlist UI (redeploy after change) |
 | `BETA_ACCESS_CODE` | Optional | Server-only secret when beta is on. **Never** `NEXT_PUBLIC_*` |
 | `VAPID_PUBLIC_KEY` | Optional | Enables web push. Public key from `npx web-push generate-vapid-keys`. Read by the server at runtime and served to the browser on request — restart after changing, no rebuild |
@@ -233,6 +238,8 @@ Connect the GitHub repo and set:
 | `PUSH_ENDPOINT_HOSTS_EXTRA` | Optional | Comma-separated extra push-service hostnames if yours is not standard (FCM, WNS, Mozilla and Apple are allowed by default) |
 | `COGNOTE_DEPLOYMENT` | Official hosted only | Omit / `self_hosted` on your deploy. `hosted` only on cognote.studio for Free/Pro limits |
 | `HOSTED_*` / `HOSTED_STRIPE_*` / `STRIPE_PRICE_ID_PRO_MONTHLY` | Official hosted only | Platform Hosted Pro — intentionally omitted from `.env.example` (cognote.studio only) |
+| `ERROR_ALERT_EMAIL` | Optional | Address to email the first time each app error appears. Errors are counted in the `error_reports` table either way |
+| `COGNOTE_OPENAI_MODEL` / `COGNOTE_ANTHROPIC_MODEL` | Optional | Replace the built-in model for BYO AI if a provider retires it |
 | `NEXT_PUBLIC_SITE_URL` | Optional | Absolute origin for cron-built links; see `.env.example` |
 
 Use **cloud** Supabase keys on Vercel, not Docker local keys.
@@ -320,6 +327,8 @@ with migrations applied automatically. No cloud accounts needed.
    hits the scheduled endpoints daily, standing in for Vercel Cron:
 
    - `/api/cron/event-reminders` — one-off and recurring event reminders.
+   - `/api/cron/lesson-reminders` — emails families about tomorrow's lessons, for
+     studios that turned it on.
    - `/api/cron/invoice-drafts` — creates DRAFT invoices for the previous month
      and never sends them; review and send from Billing.
    - `/api/cron/invoice-reminders` — emails one reminder per invoice once it is

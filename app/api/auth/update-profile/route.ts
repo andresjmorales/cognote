@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { readJsonObject } from "@/lib/server/http";
 
 export async function PUT(req: NextRequest) {
   const supabase = await createClient();
@@ -11,7 +12,7 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
 
-  const body = await req.json();
+  const body = await readJsonObject(req);
   const { displayName, avatarUrl } = body as {
     displayName?: unknown;
     avatarUrl?: unknown;

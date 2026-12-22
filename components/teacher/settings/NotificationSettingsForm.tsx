@@ -101,9 +101,9 @@ export function NotificationSettingsForm({
             onChange={(e) => setEmailCancel(e.target.checked)}
           />
           <span>
-            <span className="font-medium">Email me when a family cancels</span>
+            <span className="font-medium">Email me when a family cancels or asks to move a lesson</span>
             <span className="block text-xs text-muted">
-              Portal cancellations only (not teacher-marked cancels).
+              From the family portal only (not cancels you mark yourself).
             </span>
           </span>
         </label>

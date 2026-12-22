@@ -89,11 +89,15 @@ teachers
   │     └── credit_packages     (prepaid lesson credits, sold through an invoice)
   │           └── credit_redemptions  (ledger: lesson paid by a credit, never also invoiced)
   ├── music_library_items / sheet_music_assignments
+  ├── studio_closures         (days off; weekly lessons are not created on them)
+  ├── reschedule_requests     (a family asked to move a lesson; open until moved or declined)
+  ├── practice_logs           (minutes a family logged for a student)
   ├── studio_documents        (teacher files: policies, contracts, syllabi; shared_with_families → portal)
   └── events / event_students / event_rsvps
         (send_reminder + reminder_sent_at for day-before emails)
 
 waitlist                           (beta signups)
+error_reports                      (app errors, one row each with a count; service role only)
 ```
 
 All teacher data is protected by **Row Level Security** — a teacher only sees their own rows. Student practice and the family portal use unguessable token links (no login); portal tokens are revocable. Students never see billing or family PII beyond what the portal shows parents.
@@ -129,6 +133,10 @@ Migrations live in `supabase/migrations/`.
 | PUT | `/api/schedule/lessons/[id]/attendance` | Mark attendance |
 | PUT | `/api/schedule/lessons/[id]/note` | Save note (optional email) |
 | GET/PUT | `/api/settings/policy` | Studio policy |
+| POST | `/api/settings/closures` | Add a closure and clear its untouched weekly lessons |
+| DELETE | `/api/settings/closures/[id]` | Remove a closure; its lessons come back |
+| DELETE | `/api/schedule/move-requests/[id]` | Decline a family's request to move a lesson |
+| DELETE | `/api/account` | Permanently delete the account (password required) |
 | GET/POST | `/api/skills/dimensions` | List / create skill dimensions |
 | PUT/DELETE | `/api/skills/dimensions/[id]` | Rename / delete dimension |
 | GET | `/api/dashboard/summary` | Dashboard metrics |
@@ -151,6 +159,10 @@ Migrations live in `supabase/migrations/`.
 | PUT | `/api/practice/[token]/session/[id]/complete` | Complete session |
 | GET/PUT | `/api/practice/[token]/flashcards` | Flashcard state |
 | GET | `/api/portal/[token]/calendar` | Family .ics feed |
+| POST | `/api/portal/[token]/lessons/[id]/move-request` | Ask to move a lesson |
+| POST | `/api/portal/[token]/practice-log` | Log practice |
+| DELETE | `/api/portal/[token]/practice-log/[id]` | Remove a logged entry |
+| POST | `/api/errors` | Browser error report (rate-limited, scrubbed) |
 | POST | `/api/join/[token]` | Family intake form submit → family + students (beyond the hosted free cap, added archived), welcome email, portal token |
 | GET | `/api/feeds/[token]/calendar` | Teacher .ics feed (lessons + studio events) |
 
@@ -159,8 +171,13 @@ Migrations live in `supabase/migrations/`.
 | Method | Route | Purpose |
 |--------|-------|---------|
 | GET/POST | `/api/cron/event-reminders` | Daily (~14:00 UTC): day-before event reminder emails |
+| GET/POST | `/api/cron/lesson-reminders` | Daily (~14:30 UTC): tomorrow's lessons, for studios that turned it on |
 
 Lesson tuition Stripe (BYO per teacher) uses `/api/webhooks/stripe/[teacherId]` — separate from platform hosted billing.
+
+## Error monitoring
+
+`instrumentation.ts` reports uncaught server errors, and the error pages and `components/ErrorListener.tsx` report browser errors to `/api/errors`. `lib/error-report.ts` removes emails, ids, query strings and link tokens before anything is stored. `record_error` counts each distinct error in `error_reports`; with `ERROR_ALERT_EMAIL` set, the first occurrence is emailed, then at most one a day per error and five an hour overall. Rows unseen for 30 days are dropped.
 
 ## Deployment modes
 

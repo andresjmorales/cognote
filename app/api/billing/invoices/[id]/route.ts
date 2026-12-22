@@ -9,6 +9,7 @@ import {
   CLEARED_CHECKOUT_LINK,
   expireStaleCheckoutLink,
 } from "@/lib/server/checkout-link";
+import { readJsonObject } from "@/lib/server/http";
 
 export async function GET(
   _req: NextRequest,
@@ -74,7 +75,7 @@ export async function PUT(
     );
   }
 
-  const body = await req.json();
+  const body = await readJsonObject(req);
 
   // A prepaid-credits invoice's single line is set by the package; only its
   // notes are editable.

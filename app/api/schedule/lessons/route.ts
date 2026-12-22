@@ -8,6 +8,7 @@ import {
   hasOverlaps,
   parseConflictPolicy,
 } from "@/lib/schedule-overlap";
+import { readJsonObject } from "@/lib/server/http";
 
 /**
  * Create an ad-hoc lesson (slot_id NULL) — used for one-off lessons and
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
+  const body = await readJsonObject(req);
   const conflictPolicy = parseConflictPolicy(body.conflictPolicy);
   if (conflictPolicy === null) {
     return NextResponse.json({ error: "Invalid conflictPolicy" }, { status: 400 });

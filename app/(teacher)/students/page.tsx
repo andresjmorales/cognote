@@ -227,9 +227,9 @@ export default async function StudentsPage({
                             <div
                               className={
                                 accuracy >= 80
-                                  ? "text-success font-medium"
+                                  ? "text-success-strong font-medium"
                                   : accuracy >= 50
-                                    ? "text-warning font-medium"
+                                    ? "text-accent-strong font-medium"
                                     : "text-error font-medium"
                               }
                             >
