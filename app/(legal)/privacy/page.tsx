@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = { title: "Privacy Policy" };
 
-const EFFECTIVE_DATE = "August 8, 2026";
+const EFFECTIVE_DATE = "December 22, 2026";
 
 function Section({
   title,
@@ -67,10 +67,20 @@ export default function PrivacyPage() {
           passwords, or email addresses from students or parents.
         </p>
         <p>
+          <strong>What families send through the portal.</strong> We store what
+          a family enters on its portal so the teacher can see it: lesson
+          cancellations, event replies and, if the teacher turns these on,
+          requests to move a lesson and a practice log (day, minutes, and an
+          optional note for each student).
+        </p>
+        <p>
           <strong>Technical data.</strong> We keep standard server logs (IP
           address, request time, user agent) for security and abuse
-          prevention. We use cookies only to keep teachers signed in; we do
-          not use advertising or cross-site tracking cookies.
+          prevention. When something in the app breaks, we record the error
+          message and the page it happened on, with email addresses and private
+          link codes removed, so we can fix it. We use cookies only to keep
+          teachers signed in; we do not use advertising or cross-site tracking
+          cookies.
         </p>
       </Section>
 
@@ -142,7 +152,8 @@ export default function PrivacyPage() {
         <p>
           We keep studio data for as long as the teacher&apos;s account is
           active, on any plan. Teachers can export their full studio data as a
-          JSON file at any time from Account settings. When a teacher deletes
+          JSON file at any time from Account settings, and can delete their
+          account there too. When a teacher deletes
           their account, or asks us to, we delete the account and its studio
           data, minus records we must keep for legal or accounting reasons
           (such as subscription payment history), within 30 days.
