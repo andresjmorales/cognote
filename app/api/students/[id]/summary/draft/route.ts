@@ -9,6 +9,7 @@ import {
 import { oneToOne } from "@/lib/schedule";
 import { stripHtmlToText } from "@/lib/rich-text";
 import { ageFromBirthdate } from "@/lib/students";
+import { getSymbolById } from "@/lib/symbols";
 import { formatPracticeSince } from "@/lib/students-practice";
 
 const WEAK_ITEM_LIMIT = 8;
@@ -68,7 +69,7 @@ export async function POST(
     dimensions,
     { data: assessments },
     { data: lessons },
-    { data: studentPlans },
+    { data: studentPlans, error: practiceError },
     { data: lessonNoteRows },
   ] = await Promise.all([
     getOrSeedDimensions(supabase, user.id),
@@ -88,7 +89,7 @@ export async function POST(
         `
         practice_sessions (
           total_correct, total_incorrect, total_questions, completed_at,
-          note_attempts ( note, symbol_id, is_correct )
+          note_attempts ( note_displayed, is_correct )
         )
       `
       )
@@ -105,6 +106,16 @@ export async function POST(
       .order("created_at", { ascending: false })
       .limit(LESSON_NOTE_LIMIT),
   ]);
+
+  if (practiceError) {
+    // A summary that says "no practice yet" because a read failed would be
+    // wrong in a way the teacher can't see.
+    console.error("summary draft practice:", id, practiceError.message);
+    return NextResponse.json(
+      { error: "Could not load this student's practice results. Please try again." },
+      { status: 500 }
+    );
+  }
 
   const dimName = new Map(dimensions.map((d) => [d.id, d.name]));
   const latestByDim = new Map<
@@ -165,11 +176,7 @@ export async function POST(
       total_incorrect: number | null;
       total_questions: number | null;
       completed_at: string | null;
-      note_attempts: {
-        note: string | null;
-        symbol_id: string | null;
-        is_correct: boolean;
-      }[];
+      note_attempts: { note_displayed: string; is_correct: boolean }[];
     }[];
     for (const session of sessions) {
       if (!session.completed_at) continue;
@@ -177,8 +184,9 @@ export async function POST(
       totalCorrect += session.total_correct ?? 0;
       totalQuestions += session.total_questions ?? 0;
       for (const attempt of session.note_attempts ?? []) {
-        const label = attempt.symbol_id || attempt.note;
-        if (!label) continue;
+        // Symbol quizzes store the symbol's id; the model needs its name.
+        const label =
+          getSymbolById(attempt.note_displayed)?.term ?? attempt.note_displayed;
         const entry = attemptMap.get(label) ?? {
           label,
           correct: 0,
