@@ -10,8 +10,8 @@ import { SYMBOL_PATHS } from "@/lib/symbol-paths";
  * plans keep a copy of that text from the day they were written.
  *
  * Units are the glyphs' own: one staff space is 50, a notehead is 66.4 wide and
- * centred on y = 0. In note pictures the note is dimmed and the mark being
- * asked about is in the accent colour, so "What is this called?" can't be read
+ * centred on y = 0. In note pictures the mark being asked about is in the
+ * accent colour, so "What is this called?" can't be read
  * as a question about the note.
  */
 interface SymbolArt {
@@ -33,12 +33,8 @@ function Glyph({ id, x = 0, y = 0 }: { id: string; x?: number; y?: number }) {
 }
 
 /** A stem-down quarter note, so a mark above it sits beside the notehead. */
-function DimNote({ x = 0, y = 0 }: { x?: number; y?: number }) {
-  return (
-    <g opacity={0.55}>
-      <Glyph id="quarter-note-down" x={x} y={y} />
-    </g>
-  );
+function Note({ x = 0, y = 0 }: { x?: number; y?: number }) {
+  return <Glyph id="quarter-note-down" x={x} y={y} />;
 }
 
 function Mark({ children }: { children: ReactNode }) {
@@ -73,11 +69,11 @@ function Curve({
 
 function StaffLines({ width, ys }: { width: number; ys: number[] }) {
   return (
-    <g opacity={0.3}>
+    <>
       {ys.map((y) => (
         <rect key={y} x={0} y={y - 2.5} width={width} height={5} />
       ))}
-    </g>
+    </>
   );
 }
 
@@ -93,7 +89,7 @@ function overNote(mark: ReactNode, top: number, halfWidth = 75) {
     scale: 2.2,
     shapes: (
       <>
-        <DimNote />
+        <Note />
         <Mark>{mark}</Mark>
       </>
     ),
@@ -157,8 +153,8 @@ export const SYMBOL_ART: Record<string, SymbolArt> = {
     shapes: (
       <>
         <StaffLines width={PAIR_WIDTH} ys={[-50, 0, 50, 100, 150]} />
-        <DimNote x={PAIR_X[0]} y={50} />
-        <DimNote x={PAIR_X[1]} y={0} />
+        <Note x={PAIR_X[0]} y={50} />
+        <Note x={PAIR_X[1]} y={0} />
         <Mark>
           <Curve
             from={[PAIR_X[0] + NOTE_CENTRE, 8]}
@@ -176,8 +172,8 @@ export const SYMBOL_ART: Record<string, SymbolArt> = {
     shapes: (
       <>
         <StaffLines width={PAIR_WIDTH} ys={[-50, 0, 50, 100, 150]} />
-        <DimNote x={PAIR_X[0]} />
-        <DimNote x={PAIR_X[1]} />
+        <Note x={PAIR_X[0]} />
+        <Note x={PAIR_X[1]} />
         <Mark>
           <Curve
             from={[PAIR_X[0] + NOTE_WIDTH - 4, -36]}
@@ -234,53 +230,15 @@ export function SymbolArtwork({ art, size }: { art: SymbolArt; size: number }) {
   );
 }
 
-function TopHat({ upsideDown }: { upsideDown: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 64 48"
-      width={56}
-      height={42}
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <g transform={upsideDown ? "rotate(180 32 24)" : undefined}>
-        <path
-          d="M17 7c0-2 30-2 30 0-1.5 10-1.5 20 0 31H17c1.5-11 1.5-21 0-31Z"
-          fill="currentColor"
-        />
-        <path
-          d="M15.9 29h32.2c.2 3 .5 5.500.9 8.500H15c.4-3 .7-5.500.9-8.500Z"
-          className="fill-primary"
-        />
-        <path
-          d="M3 36c4 3 11 3 14 2h30c3 1 10 1 14-2 1 3-3 7-9 7H12c-6 0-10-4-9-7Z"
-          fill="currentColor"
-        />
-      </g>
-    </svg>
-  );
-}
-
 /** Ways to remember a symbol, by symbol id. */
-const MEMORY_AIDS: Record<string, { picture: ReactNode; text: string }> = {
-  "whole-rest": {
-    picture: <TopHat upsideDown />,
-    text: "Looks like an upside-down top hat, hanging from the line",
-  },
-  "half-rest": {
-    picture: <TopHat upsideDown={false} />,
-    text: "Looks like a top hat, sitting on the line",
-  },
+const MEMORY_AIDS: Record<string, string> = {
+  "whole-rest": "Looks like an upside-down top hat, hanging from the line",
+  "half-rest": "Looks like a top hat, sitting on the line",
 };
 
-/** The picture teachers use to tell look-alike symbols apart, if there is one. */
+/** The comparison teachers use to tell look-alike symbols apart, if there is one. */
 export function SymbolMemoryAid({ symbolId }: { symbolId: string }) {
-  const aid = MEMORY_AIDS[symbolId];
-  if (!aid) return null;
-  return (
-    <div className="mt-3 flex items-center justify-center gap-3 text-left">
-      {aid.picture}
-      <p className="max-w-52 text-sm text-muted">{aid.text}</p>
-    </div>
-  );
+  const text = MEMORY_AIDS[symbolId];
+  if (!text) return null;
+  return <p className="mt-3 text-center text-sm text-muted">{text}</p>;
 }
