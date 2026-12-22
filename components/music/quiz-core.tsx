@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { QuestionTimer, TIMEOUT_ANSWER } from "./QuestionTimer";
+import { SoundToggle } from "./note-sound";
 import { shuffleAvoidingFirst } from "@/lib/music";
 
 /**
@@ -233,6 +234,7 @@ export function QuizShell({
   choiceClassName = "text-lg font-bold",
   onAnswer,
   onQuit,
+  hasSound = false,
 }: {
   isLesson: boolean;
   questionIndex: number;
@@ -253,6 +255,8 @@ export function QuizShell({
   choiceClassName?: string;
   onAnswer: (choice: string) => void;
   onQuit?: () => void;
+  /** Answers play a sound, so offer the button that turns it off. */
+  hasSound?: boolean;
 }) {
   const isTimed = isLesson && (timeLimitSeconds ?? 0) > 0;
 
@@ -277,6 +281,7 @@ export function QuizShell({
 
       <div className="flex justify-between items-center text-sm mb-3">
         <span className="text-success-strong font-semibold">✓ {correctCount}</span>
+        {hasSound && <SoundToggle />}
         <span className="text-error font-semibold">✗ {incorrectCount}</span>
       </div>
 

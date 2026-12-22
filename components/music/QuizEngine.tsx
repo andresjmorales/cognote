@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
+import { usePlayNotes } from "./note-sound";
 import { StaffRenderer } from "./StaffRenderer";
 import { TIMEOUT_ANSWER } from "./QuestionTimer";
 import { Card } from "@/components/ui/card";
@@ -11,6 +12,7 @@ import {
   useQuizCore,
   type AttemptResult,
 } from "./quiz-core";
+import { soundingMidi } from "@/lib/note-sound";
 import {
   buildAnswerChoices,
   noteName,
@@ -48,6 +50,7 @@ export function QuizEngine({
     config;
   const isLesson = mode === "lesson";
 
+  const playNotes = usePlayNotes();
   const core = useQuizCore<string>({
     items: notes,
     questionsPerLesson,
@@ -73,6 +76,8 @@ export function QuizEngine({
   const handleAnswer = useCallback(
     (answer: string) => {
       if (!currentNote) return;
+      // After the answer, never before: the pitch would give it away.
+      playNotes([soundingMidi(currentNote, keySignature)]);
       core.submitAnswer({
         noteDisplayed: currentNote,
         clef: currentClef,
@@ -82,7 +87,7 @@ export function QuizEngine({
         responseTimeMs: Date.now() - core.questionStartTime,
       });
     },
-    [core, currentNote, currentClef, correctAnswer]
+    [core, currentNote, currentClef, correctAnswer, keySignature, playNotes]
   );
 
   if (!currentNote) {
@@ -132,6 +137,7 @@ export function QuizEngine({
       choiceClassName="text-2xl font-bold"
       onAnswer={handleAnswer}
       onQuit={onQuit}
+      hasSound
     />
   );
 }
