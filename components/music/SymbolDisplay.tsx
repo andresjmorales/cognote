@@ -1,76 +1,55 @@
 "use client";
 
 import { SYMBOL_PATHS } from "@/lib/symbol-paths";
-
-interface VexFlowSymbolProps {
-  symbolId: string;
-  fallbackText: string;
-  size?: number;
-  className?: string;
-}
+import { SYMBOL_ART, SymbolArtwork } from "./symbol-art";
 
 /**
- * Renders a musical symbol from pre-extracted Bravura vector paths.
- * No font loading, no VexFlow runtime import, no race conditions.
- * Uses `currentColor` so it inherits text color (works with dark mode).
- */
-export function VexFlowSymbol({
-  symbolId,
-  fallbackText,
-  size = 48,
-  className,
-}: VexFlowSymbolProps) {
-  const glyph = SYMBOL_PATHS[symbolId];
-  if (!glyph) {
-    return <span className={className}>{fallbackText}</span>;
-  }
-
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox={glyph.viewBox}
-      width={size}
-      height={size}
-      className={className}
-      style={{ display: "inline-block" }}
-      aria-label={fallbackText}
-      role="img"
-    >
-      <path d={glyph.d} fill="currentColor" />
-    </svg>
-  );
-}
-
-/**
- * Renders a symbol with its parenthetical description on a separate line.
- * e.g. "• (dot above note)" → symbol on top, "(dot above note)" below.
+ * A musical symbol: its composed picture (symbol-art.tsx) if it has one, else
+ * its Bravura glyph, else its text. The pictures are plain vector paths, so
+ * nothing has to load first, and `currentColor` follows the theme.
+ *
+ * Text such as "• (dot above note)" shows the words in brackets as a caption,
+ * and only when there is no picture to make the point.
  */
 export function SymbolDisplay({
   symbolId,
   symbolText,
   size = 48,
-  className,
 }: {
   symbolId: string;
   symbolText: string;
   size?: number;
-  className?: string;
 }) {
-  const parenMatch = symbolText.match(/^(.+?)\s*(\(.+\))$/);
-  const mainText = parenMatch ? parenMatch[1].trim() : symbolText;
-  const description = parenMatch ? parenMatch[2] : null;
+  const art = SYMBOL_ART[symbolId];
+  if (art) return <SymbolArtwork art={art} size={size} />;
 
+  const glyph = SYMBOL_PATHS[symbolId];
+  if (glyph) {
+    return (
+      <svg
+        viewBox={glyph.viewBox}
+        width={size}
+        height={size}
+        fill="currentColor"
+        className="inline-block"
+        role="img"
+        aria-label={symbolText}
+      >
+        <path d={glyph.d} />
+      </svg>
+    );
+  }
+
+  const caption = symbolText.match(/^(.+?)\s*(\(.+\))$/);
   return (
-    <div className={`flex flex-col items-center ${className ?? ""}`}>
-      <VexFlowSymbol
-        symbolId={symbolId}
-        fallbackText={mainText}
-        size={size}
-        className="text-4xl font-bold"
-      />
-      {description && (
-        <div className="text-base text-muted mt-1">{description}</div>
-      )}
+    <div className="flex flex-col items-center">
+      <span className="text-4xl font-bold">{caption ? caption[1] : symbolText}</span>
+      {caption && <span className="mt-1 text-base text-muted">{caption[2]}</span>}
     </div>
   );
+}
+
+/** Whether `SymbolDisplay` has a drawing for this symbol, not just its text. */
+export function hasSymbolPicture(symbolId: string): boolean {
+  return symbolId in SYMBOL_ART || symbolId in SYMBOL_PATHS;
 }

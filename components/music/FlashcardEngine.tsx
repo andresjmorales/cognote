@@ -11,7 +11,8 @@ import {
   nextReviewState,
 } from "@/lib/srs";
 import { noteName, displayNoteName, displayKeySignatureName, shuffle, KEY_SIGNATURES } from "@/lib/music";
-import { SymbolDisplay } from "./VexFlowSymbol";
+import { SymbolDisplay } from "./SymbolDisplay";
+import { SymbolMemoryAid } from "./symbol-art";
 import type { FlashcardItem } from "@/lib/flashcards";
 
 export type { FlashcardItem };
@@ -188,12 +189,17 @@ export function FlashcardEngine({
           ) : (
             <>
               <div className="py-4 flex flex-col items-center justify-center">
-                <SymbolDisplay symbolId={current.symbolId} symbolText={current.symbol} />
+                <SymbolDisplay
+                  symbolId={current.symbolId}
+                  symbolText={current.symbol}
+                  size={72}
+                />
               </div>
               {flipped && (
                 <div className="text-center pb-2">
                   <div className="text-3xl font-bold text-primary">{current.term}</div>
                   <div className="text-base text-muted mt-1">{current.definition}</div>
+                  <SymbolMemoryAid symbolId={current.symbolId} />
                 </div>
               )}
             </>

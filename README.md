@@ -100,6 +100,7 @@ Two surfaces, one platform:
 - Real staff rendering with [VexFlow](https://www.vexflow.com/) — treble and bass clefs, key signatures, accidentals, ledger lines
 - Clean, large notation sized for tablet screens
 - **Standalone symbol SVGs** — clefs, notes, rests, dynamics, articulations, and more are rendered from pre-extracted Bravura (SMuFL) vector paths in `public/symbols/`. No runtime font loading; consistent on all devices including iOS (no "tofu" from missing Unicode music fonts)
+- Symbols that need context are drawn in it: articulations on a note, ties and slurs on a staff, and whole and half rests on their line, with a top-hat memory aid
 - Built-in library of 40+ musical symbols and concepts across 7 categories
 
 Flashcard rating details: [notes/spaced-repetition.md](notes/spaced-repetition.md). Layout, schema, and APIs: [ARCHITECTURE.md](ARCHITECTURE.md).

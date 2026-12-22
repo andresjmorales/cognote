@@ -56,6 +56,12 @@ const GLYPHS = {
   "staccato":      { codepoints: [0xE4A2] },   // articStaccatoAbove
   "accent":        { codepoints: [0xE4A0] },   // articAccentAbove
   "tenuto":        { codepoints: [0xE4A4] },   // articTenutoAbove
+
+  // Parts for the composed pictures in components/music/symbol-art.tsx
+  "quarter-note-down": { codepoints: [0xECA6] }, // metNoteQuarterDown
+  "time-digit-2":  { codepoints: [0xE082] },   // timeSig2
+  "time-digit-3":  { codepoints: [0xE083] },   // timeSig3
+  "time-digit-4":  { codepoints: [0xE084] },   // timeSig4
 };
 
 const FONT_SIZE = 200; // units-per-em based rendering size
@@ -82,8 +88,11 @@ async function main() {
     console.log("Decompressed WOFF2 → bravura.otf");
   }
 
-  // 2. Parse with opentype.js (loadSync reads from disk — reliable)
-  const font = opentype.loadSync(tmpOtf);
+  // 2. Parse with opentype.js
+  const otf = fs.readFileSync(tmpOtf);
+  const font = opentype.parse(
+    otf.buffer.slice(otf.byteOffset, otf.byteOffset + otf.byteLength)
+  );
   console.log(`Loaded Bravura — ${font.numGlyphs} glyphs`);
 
   if (!fs.existsSync(OUT_DIR)) fs.mkdirSync(OUT_DIR, { recursive: true });

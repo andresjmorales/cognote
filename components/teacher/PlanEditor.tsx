@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { SymbolDisplay, hasSymbolPicture } from "@/components/music/SymbolDisplay";
 import {
   NOTE_PRESETS,
   KEY_SIGNATURE_OPTIONS,
@@ -678,14 +679,18 @@ export function PlanEditor({
                         key={sym.id}
                         type="button"
                         onClick={() => toggleSymbol(sym.id)}
-                        title={`${sym.symbol} — ${sym.definition}`}
-                        className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        title={sym.definition}
+                        className={`inline-flex min-h-9 items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                           selectedSymbols.includes(sym.id)
                             ? "bg-primary text-white"
                             : "bg-surface-dim text-muted hover:bg-border"
                         }`}
                       >
-                        <span className="mr-1">{sym.symbol}</span>{" "}
+                        {hasSymbolPicture(sym.id) && (
+                          <span aria-hidden="true" className="flex">
+                            <SymbolDisplay symbolId={sym.id} symbolText={sym.symbol} size={18} />
+                          </span>
+                        )}
                         {symbolTerm(sym, noteNamingSystem)}
                       </button>
                     ))}
