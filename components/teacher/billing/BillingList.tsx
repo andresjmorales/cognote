@@ -316,7 +316,8 @@ function UnmarkedLessonsNote({ lessons }: { lessons: UnmarkedLesson[] }) {
         ))}
       </ul>
       <p className="text-muted">
-        Mark them on the schedule, then preview again.
+        Mark {lessons.length === 1 ? "it" : "them"} on the schedule, then preview
+        again.
       </p>
     </div>
   );

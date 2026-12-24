@@ -12,7 +12,9 @@ import {
   type CreditCandidate,
   type CreditPackageInput,
 } from "@/lib/credits";
+import { createRateBook, type RateBook } from "@/lib/rate-history";
 import { loadCreditInputs, recordRedemptions } from "@/lib/server/credits";
+import { loadRateChanges } from "@/lib/server/rate-changes";
 import type { StudioPolicy } from "@/lib/schedule";
 import { oneToOne } from "@/lib/schedule";
 import type { AttendanceStatus, InvoiceStatus } from "@/lib/supabase/types";
@@ -26,7 +28,8 @@ import {
   type UnmarkedLesson,
 } from "@/lib/server/unmarked-lessons";
 
-interface LessonRow {
+/** A lesson with everything billing needs to price it. */
+export interface LessonRow {
   id: string;
   student_id: string;
   lesson_date: string;
@@ -35,11 +38,13 @@ interface LessonRow {
   makeup_for: string | null;
   slot_id: string | null;
   is_home_visit: boolean | null;
+  kept_slot_rate_cents: number | null;
   students:
     | {
         id: string;
         name: string;
         guardian_id: string | null;
+        archived_at: string | null;
         default_rate_cents: number | null;
         travel_fee_cents: number | null;
       }
@@ -47,6 +52,7 @@ interface LessonRow {
         id: string;
         name: string;
         guardian_id: string | null;
+        archived_at: string | null;
         default_rate_cents: number | null;
         travel_fee_cents: number | null;
       }[]
@@ -60,6 +66,14 @@ interface LessonRow {
     | { status: AttendanceStatus; notice_at: string | null }
     | null;
 }
+
+export const LESSON_ROW_SELECT = `
+  id, student_id, lesson_date, starts_at, duration_minutes, makeup_for, slot_id, is_home_visit,
+  kept_slot_rate_cents,
+  students ( id, name, guardian_id, archived_at, default_rate_cents, travel_fee_cents ),
+  lesson_slots ( rate_cents ),
+  attendance!lesson_id ( status, notice_at )
+`;
 
 export interface DerivePeriodOptions {
   /** Only include lessons for this family. */
@@ -113,7 +127,12 @@ export interface DerivedPeriod {
 export async function getInvoicedLessonIds(
   supabase: SupabaseClient,
   teacherId: string,
-  opts?: { exceptInvoiceId?: string; kind?: "lesson" | "travel" }
+  opts?: {
+    exceptInvoiceId?: string;
+    kind?: "lesson" | "travel";
+    /** Defaults to every live status. */
+    statuses?: InvoiceStatus[];
+  }
 ): Promise<Set<string>> {
   // Paged: a studio's whole billing history, and a lesson missing from the
   // answer would be offered for billing again.
@@ -128,7 +147,7 @@ export async function getInvoicedLessonIds(
       .not("lesson_id", "is", null)
       .eq("kind", opts?.kind ?? "lesson")
       .eq("invoices.teacher_id", teacherId)
-      .in("invoices.status", ["draft", "sent", "paid"])
+      .in("invoices.status", opts?.statuses ?? ["draft", "sent", "paid"])
   );
 
   const ids = new Set<string>();
@@ -143,7 +162,8 @@ export async function getInvoicedLessonIds(
 
 /**
  * Load marked lessons in [periodStart, periodEnd] and derive draft invoice
- * items under the teacher's billing policy, applying prepaid credits.
+ * items under the teacher's billing policy, applying prepaid credits. Each
+ * lesson is priced at the rates in effect on its date.
  */
 export async function derivePeriodItems(
   supabase: SupabaseClient,
@@ -153,23 +173,29 @@ export async function derivePeriodItems(
   policy: StudioPolicy,
   options: DerivePeriodOptions = {}
 ): Promise<DerivedPeriod> {
-  const lessons = await fetchAllRows<LessonRow>(() =>
-    supabase
-      .from("lessons")
-      .select(
-        `
-        id, student_id, lesson_date, starts_at, duration_minutes, makeup_for, slot_id, is_home_visit,
-        students ( id, name, guardian_id, default_rate_cents, travel_fee_cents ),
-        lesson_slots ( rate_cents ),
-        attendance!lesson_id ( status, notice_at )
-      `
-      )
-      .eq("teacher_id", teacherId)
-      .gte("lesson_date", periodStart)
-      .lte("lesson_date", periodEnd)
-  );
+  const [lessons, rateChanges] = await Promise.all([
+    fetchAllRows<LessonRow>(() =>
+      supabase
+        .from("lessons")
+        .select(LESSON_ROW_SELECT)
+        .eq("teacher_id", teacherId)
+        .gte("lesson_date", periodStart)
+        .lte("lesson_date", periodEnd)
+    ),
+    loadRateChanges(supabase, teacherId),
+  ]);
+  return deriveItems(lessons, createRateBook(rateChanges), policy, options);
+}
+
+/** derivePeriodItems without the reads: each lesson at its own date's rates. */
+export function deriveItems(
+  lessons: LessonRow[],
+  rateBook: RateBook,
+  policy: StudioPolicy,
+  options: DerivePeriodOptions = {}
+): DerivedPeriod {
   // Pages come back in id order; invoices list lessons by date.
-  lessons.sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  lessons = [...lessons].sort((a, b) => a.starts_at.localeCompare(b.starts_at));
 
   const exclude = options.excludeLessonIds ?? new Set<string>();
   let skippedAlreadyInvoiced = 0;
@@ -192,6 +218,17 @@ export async function derivePeriodItems(
     // toggling a weekly slot's home-visit setting does not rewrite past
     // occurrences when regenerating invoices.
     const isHomeVisit = Boolean(raw.is_home_visit);
+    const rates = rateBook.ratesOn(
+      {
+        studio: policy,
+        studentId: student.id,
+        studentRateCents: student.default_rate_cents,
+        studentTravelFeeCents: student.travel_fee_cents,
+        slotId: slot ? raw.slot_id : null,
+        slotRateCents: slot ? slot.rate_cents : raw.kept_slot_rate_cents,
+      },
+      raw.lesson_date
+    );
 
     inputs.push({
       lessonId: raw.id,
@@ -206,15 +243,16 @@ export async function derivePeriodItems(
       noticeAt: attendance.notice_at,
       isHomeVisit,
       rate: {
-        slotRateCents: slot?.rate_cents ?? null,
-        studentDefaultRateCents: student.default_rate_cents,
-        studioDefaultRateCents: policy.default_rate_cents,
+        slotRateCents: rates.slotRateCents,
+        studentDefaultRateCents: rates.studentRateCents,
+        studioDefaultRateCents: rates.studio.default_rate_cents,
         durationRateCents:
-          policy.duration_rate_cents[raw.duration_minutes] ?? null,
+          rates.studio.duration_rate_cents[raw.duration_minutes] ?? null,
       },
+      rateBasis: rates.studio.rate_basis,
       travel: {
-        studentTravelFeeCents: student.travel_fee_cents,
-        studioTravelFeeCents: policy.travel_fee_cents,
+        studentTravelFeeCents: rates.studentTravelFeeCents,
+        studioTravelFeeCents: rates.studio.travel_fee_cents,
       },
     });
   }

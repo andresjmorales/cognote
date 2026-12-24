@@ -20,7 +20,10 @@ export interface RateSources {
   slotRateCents: number | null;
   studentDefaultRateCents: number | null;
   studioDefaultRateCents: number | null;
-  /** Flat studio rate for this lesson's duration, if configured. */
+  /**
+   * Flat studio rate for this lesson's duration; null = none. Leave it out to
+   * use the policy's current one.
+   */
   durationRateCents?: number | null;
 }
 
@@ -41,6 +44,8 @@ export interface BillableLessonInput {
   attendanceStatus: AttendanceStatus;
   noticeAt: string | null;
   rate: RateSources;
+  /** How rates were priced on the lesson's date; the policy's if left out. */
+  rateBasis?: StudioPolicy["rate_basis"];
   isHomeVisit?: boolean;
   travel?: TravelFeeSources;
 }
@@ -314,21 +319,22 @@ function lessonItem(
   when: string,
   policy: StudioPolicy
 ): InvoiceItemDraft {
+  const rateBasis = lesson.rateBasis ?? policy.rate_basis;
   const durationFlat =
-    lesson.rate.durationRateCents ??
-    policy.duration_rate_cents[lesson.durationMinutes] ??
-    null;
+    lesson.rate.durationRateCents !== undefined
+      ? lesson.rate.durationRateCents
+      : (policy.duration_rate_cents[lesson.durationMinutes] ?? null);
   const charge = resolveLessonCharge(
     { ...lesson.rate, durationRateCents: durationFlat },
     lesson.durationMinutes,
-    policy.rate_basis
+    rateBasis
   );
   const label = statusLabel(lesson.attendanceStatus);
   const makeup = lesson.makeupFor ? " (make-up)" : "";
   const rateNote =
     !charge.missingRate &&
     !charge.usedDurationFlat &&
-    policy.rate_basis === "per_hour" &&
+    rateBasis === "per_hour" &&
     charge.unitRateCents != null
       ? ` @ ${formatMoney(charge.unitRateCents, policy.currency)}/hr`
       : "";

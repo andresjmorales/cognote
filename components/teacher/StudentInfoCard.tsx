@@ -3,7 +3,18 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
-import { centsToDollarsInput, dollarsToCents, formatMoney } from "@/lib/billing";
+import {
+  fetchRateImpact,
+  RateStartDialog,
+  type RateImpact,
+} from "@/components/teacher/billing/RateStartDialog";
+import {
+  centsToDollarsInput,
+  dollarsToCents,
+  formatCalendarDate,
+  formatMoney,
+} from "@/lib/billing";
+import type { RateHistoryEntry } from "@/lib/rate-history";
 import {
   createdAtToPracticeStartDate,
   formatPracticeSince,
@@ -22,6 +33,11 @@ export function StudentInfoCard({
   createdAt,
   initialDefaultRateCents,
   initialTravelFeeCents = null,
+  currency,
+  defaultRateText,
+  defaultTravelFeeText,
+  slotRateText,
+  rateHistory,
 }: {
   studentId: string;
   initialLevel: string | null;
@@ -30,6 +46,13 @@ export function StudentInfoCard({
   createdAt: string;
   initialDefaultRateCents: number | null;
   initialTravelFeeCents?: number | null;
+  currency: string;
+  /** What the studio charges when this student has no rate of their own. */
+  defaultRateText: string;
+  defaultTravelFeeText: string;
+  /** Set when the weekly slot has its own rate, which beats this one. */
+  slotRateText: string | null;
+  rateHistory: RateHistoryEntry[];
 }) {
   return (
     <Card padding="sm" className="mb-6">
@@ -70,6 +93,13 @@ export function StudentInfoCard({
           initialCents={initialDefaultRateCents}
           displaySuffix="/hr"
           editTitle="Edit lesson rate"
+          currency={currency}
+          defaultText={defaultRateText}
+          note={
+            slotRateText
+              ? `Weekly slot rate of ${slotRateText} is used instead`
+              : null
+          }
         />
         <MoneyOverrideField
           studentId={studentId}
@@ -77,9 +107,42 @@ export function StudentInfoCard({
           field="travelFeeCents"
           initialCents={initialTravelFeeCents}
           editTitle="Optional per-student travel fee. Only billed on home visits."
+          currency={currency}
+          defaultText={defaultTravelFeeText}
         />
       </div>
+      <RateHistory entries={rateHistory} />
     </Card>
+  );
+}
+
+function RateHistory({ entries }: { entries: RateHistoryEntry[] }) {
+  if (entries.length === 0) return null;
+  return (
+    <details className="mt-3 pt-3 border-t border-border text-sm">
+      <summary className="text-xs text-muted font-medium cursor-pointer hover:text-foreground">
+        Rate history ({entries.length})
+      </summary>
+      <ul className="mt-2 space-y-1.5">
+        {entries.map((entry) => (
+          <li key={entry.id}>
+            {entry.label}: {entry.from} →{" "}
+            <span className="font-medium">{entry.to}</span>
+            <span className="block text-xs text-muted">
+              For lessons from {formatCalendarDate(entry.effectiveFrom)} · changed{" "}
+              {/* The server and the browser may be in different timezones. */}
+              <span suppressHydrationWarning>
+                {new Date(entry.changedAt).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                })}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -249,6 +312,9 @@ function MoneyOverrideField({
   initialCents,
   displaySuffix = "",
   editTitle,
+  currency,
+  defaultText,
+  note = null,
 }: {
   studentId: string;
   label: string;
@@ -256,6 +322,9 @@ function MoneyOverrideField({
   initialCents: number | null;
   displaySuffix?: string;
   editTitle: string;
+  currency: string;
+  defaultText: string;
+  note?: string | null;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -263,17 +332,62 @@ function MoneyOverrideField({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function saveCents(cents: number | null) {
+  const [pending, setPending] = useState<{
+    cents: number | null;
+    impact: RateImpact;
+  } | null>(null);
+
+  /** Save, asking first when past lessons could take the new price too. */
+  async function changeTo(cents: number | null) {
+    if (cents === initialCents) {
+      setEditing(false);
+      return;
+    }
     setSaving(true);
     setError(null);
-    await fetch(`/api/students/${studentId}`, {
+    try {
+      const impact = await fetchRateImpact({ studentId, [field]: cents });
+      if (impact.lessons.length > 0) {
+        setPending({ cents, impact });
+        return;
+      }
+      await saveCents(cents, null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveCents(cents: number | null, from: string | null) {
+    const res = await fetch(`/api/students/${studentId}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ [field]: cents }),
+      body: JSON.stringify({
+        [field]: cents,
+        ...(from && { ratesEffectiveFrom: from }),
+      }),
     });
-    setSaving(false);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error ?? "Couldn't save");
+    }
+    setPending(null);
     setEditing(false);
     router.refresh();
+  }
+
+  async function confirmStart(from: string | null) {
+    if (!pending) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await saveCents(pending.cents, from);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save");
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function save() {
@@ -282,7 +396,7 @@ function MoneyOverrideField({
       setError("Invalid amount");
       return;
     }
-    await saveCents(cents);
+    await changeTo(cents);
   }
 
   return (
@@ -313,11 +427,11 @@ function MoneyOverrideField({
           </button>
           <button
             type="button"
-            onClick={() => saveCents(null)}
+            onClick={() => changeTo(null)}
             disabled={saving}
             className="text-xs text-muted hover:text-foreground cursor-pointer"
           >
-            Clear
+            Use default
           </button>
           {error && <span className="text-xs text-error">{error}</span>}
         </span>
@@ -325,6 +439,7 @@ function MoneyOverrideField({
         <button
           onClick={() => {
             setValue(centsToDollarsInput(initialCents));
+            setError(null);
             setEditing(true);
           }}
           className="text-sm hover:text-primary transition-colors cursor-pointer"
@@ -332,13 +447,27 @@ function MoneyOverrideField({
         >
           {initialCents != null ? (
             <span className="font-medium">
-              {formatMoney(initialCents)}
+              {formatMoney(initialCents, currency)}
               {displaySuffix}
             </span>
           ) : (
-            <span className="text-muted">Use default</span>
+            <span className="text-muted">Default ({defaultText})</span>
           )}
         </button>
+      )}
+      {note && <div className="text-xs text-muted">{note}</div>}
+      {pending && (
+        <RateStartDialog
+          impact={pending.impact}
+          currency={currency}
+          busy={saving}
+          error={error}
+          onSave={confirmStart}
+          onCancel={() => {
+            setPending(null);
+            setError(null);
+          }}
+        />
       )}
     </div>
   );
