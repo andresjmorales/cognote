@@ -88,6 +88,7 @@ teachers
   ├── invoices / invoice_items / payments
   │     └── credit_packages     (prepaid lesson credits, sold through an invoice)
   │           └── credit_redemptions  (ledger: lesson paid by a credit, never also invoiced)
+  ├── rate_changes            (append-only log of every rate change and the date it starts, written by triggers)
   ├── music_library_items / sheet_music_assignments
   ├── studio_closures         (days off; weekly lessons are not created on them)
   ├── reschedule_requests     (a family asked to move a lesson; open until moved or declined)
@@ -140,6 +141,7 @@ Migrations live in `supabase/migrations/`.
 | GET/POST | `/api/skills/dimensions` | List / create skill dimensions |
 | PUT/DELETE | `/api/skills/dimensions/[id]` | Rename / delete dimension |
 | GET | `/api/dashboard/summary` | Dashboard metrics |
+| POST | `/api/billing/rate-impact` | Past lessons a rate change would reprice if backdated (saves nothing) |
 | POST | `/api/billing/credit-packages` | Sell prepaid lesson credits (creates a draft invoice) |
 | PATCH | `/api/billing/credit-packages/[id]` | Change a package's expiry date |
 | DELETE | `/api/billing/credit-redemptions/[id]` | Return a used credit to its package |
@@ -172,6 +174,8 @@ Migrations live in `supabase/migrations/`.
 |--------|-------|---------|
 | GET/POST | `/api/cron/event-reminders` | Daily (~14:00 UTC): day-before event reminder emails |
 | GET/POST | `/api/cron/lesson-reminders` | Daily (~14:30 UTC): tomorrow's lessons, for studios that turned it on |
+
+Lessons bill at the rates in effect on their own date (`lib/rate-history.ts`). To date a rate change, set `rates_effective_from` in the same `UPDATE` on `students` or `studio_policies`; a trigger logs it to `rate_changes` and clears the column. Unset means today.
 
 Lesson tuition Stripe (BYO per teacher) uses `/api/webhooks/stripe/[teacherId]` — separate from platform hosted billing.
 

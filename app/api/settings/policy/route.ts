@@ -3,6 +3,7 @@ import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { getPolicy } from "@/lib/server/scheduling";
 import { maskSecret, validateLiveStripeKeys } from "@/lib/billing";
 import {
+  isDateString,
   normalizeDurationRates,
   serializeDurationRates,
   type InvoiceCadence,
@@ -138,6 +139,16 @@ export async function PUT(req: NextRequest) {
       );
     }
     terms = parsed;
+  }
+
+  if (
+    body.ratesEffectiveFrom !== undefined &&
+    !isDateString(body.ratesEffectiveFrom)
+  ) {
+    return NextResponse.json(
+      { error: "Choose a valid start date for the new rates" },
+      { status: 400 }
+    );
   }
 
   const rateBasis = body.rateBasis as RateBasis | undefined;
@@ -299,6 +310,10 @@ export async function PUT(req: NextRequest) {
           : Math.max(0, Math.round(Number(body.travelFeeCents))),
     }),
     ...(rateBasis !== undefined && { rate_basis: rateBasis }),
+    // Consumed by the database's rate-history trigger; never stored.
+    ...(body.ratesEffectiveFrom !== undefined && {
+      rates_effective_from: body.ratesEffectiveFrom,
+    }),
     ...(body.currency !== undefined && {
       currency: String(body.currency).trim().toUpperCase().slice(0, 3) || "USD",
     }),

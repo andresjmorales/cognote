@@ -180,6 +180,21 @@ export default function HelpPage() {
             then Send to email a PDF and post the invoice to the family portal.
           </p>
           <p className="text-muted">
+            Every lesson bills at the rate in effect on its own date. When you
+            change a rate, CogNote asks whether it starts today or on an earlier
+            date, and shows which past lessons an earlier date would change.
+            Sent and paid invoices never change. Each student&apos;s page has a
+            rate history. To teach for free, enter 0 as your default rate; give
+            a student their own rate of 0 to keep them free when that changes.
+          </p>
+          <p className="text-muted">
+            Lessons without attendance are left off invoices. The dashboard and
+            the invoice preview list them, and with monthly auto-drafts on you
+            get a reminder on the last day of the month. Mark one after the
+            invoice was made and generate the period again: it joins the draft,
+            or goes on a second invoice if the first was already sent.
+          </p>
+          <p className="text-muted">
             Payments default to manual (mark paid yourself). To accept cards,
             open Billing → Payment settings, switch to Stripe, and paste your{" "}
             <strong className="font-semibold text-foreground">Standard</strong>{" "}

@@ -20,7 +20,10 @@ export interface RateSources {
   slotRateCents: number | null;
   studentDefaultRateCents: number | null;
   studioDefaultRateCents: number | null;
-  /** Flat studio rate for this lesson's duration, if configured. */
+  /**
+   * Flat studio rate for this lesson's duration; null = none. Leave it out to
+   * use the policy's current one.
+   */
   durationRateCents?: number | null;
 }
 
@@ -41,6 +44,8 @@ export interface BillableLessonInput {
   attendanceStatus: AttendanceStatus;
   noticeAt: string | null;
   rate: RateSources;
+  /** How rates were priced on the lesson's date; the policy's if left out. */
+  rateBasis?: StudioPolicy["rate_basis"];
   isHomeVisit?: boolean;
   travel?: TravelFeeSources;
 }
@@ -48,6 +53,8 @@ export interface BillableLessonInput {
 export interface InvoiceItemDraft {
   kind: Exclude<InvoiceItemKind, "credit_package">;
   lessonId: string;
+  /** YYYY-MM-DD, studio-local. */
+  lessonDate: string;
   studentId: string;
   guardianId: string;
   description: string;
@@ -290,6 +297,7 @@ export function deriveInvoiceItems(
         items.push({
           kind: "travel",
           lessonId: lesson.lessonId,
+          lessonDate: lesson.lessonDate,
           studentId: lesson.studentId,
           guardianId: lesson.guardianId,
           description: `Travel fee - ${lesson.studentName}, ${when}`,
@@ -311,21 +319,22 @@ function lessonItem(
   when: string,
   policy: StudioPolicy
 ): InvoiceItemDraft {
+  const rateBasis = lesson.rateBasis ?? policy.rate_basis;
   const durationFlat =
-    lesson.rate.durationRateCents ??
-    policy.duration_rate_cents[lesson.durationMinutes] ??
-    null;
+    lesson.rate.durationRateCents !== undefined
+      ? lesson.rate.durationRateCents
+      : (policy.duration_rate_cents[lesson.durationMinutes] ?? null);
   const charge = resolveLessonCharge(
     { ...lesson.rate, durationRateCents: durationFlat },
     lesson.durationMinutes,
-    policy.rate_basis
+    rateBasis
   );
   const label = statusLabel(lesson.attendanceStatus);
   const makeup = lesson.makeupFor ? " (make-up)" : "";
   const rateNote =
     !charge.missingRate &&
     !charge.usedDurationFlat &&
-    policy.rate_basis === "per_hour" &&
+    rateBasis === "per_hour" &&
     charge.unitRateCents != null
       ? ` @ ${formatMoney(charge.unitRateCents, policy.currency)}/hr`
       : "";
@@ -333,6 +342,7 @@ function lessonItem(
   return {
     kind: "lesson",
     lessonId: lesson.lessonId,
+    lessonDate: lesson.lessonDate,
     studentId: lesson.studentId,
     guardianId,
     description: `${label}${makeup} - ${lesson.studentName}, ${when} (${lesson.durationMinutes} min${rateNote})`,
@@ -564,6 +574,19 @@ export function agingBuckets(
 export function shouldDraftInvoicesOn(todayLocal: string): boolean {
   const day = Number(todayLocal.split("-")[2]);
   return Number.isInteger(day) && day >= 1 && day <= 3;
+}
+
+/**
+ * On the last day of a month, the period the invoice-drafts cron bills the
+ * next day; null on every other day. That is the last chance to mark
+ * attendance before the drafts are made.
+ */
+export function attendanceNudgePeriod(
+  todayLocal: string // YYYY-MM-DD
+): { start: string; end: string } | null {
+  const [y, m, d] = todayLocal.split("-").map(Number);
+  if (d !== new Date(Date.UTC(y, m, 0)).getUTCDate()) return null;
+  return { start: `${todayLocal.slice(0, 7)}-01`, end: todayLocal };
 }
 
 /**

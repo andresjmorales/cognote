@@ -41,6 +41,7 @@ export type StudioDataExport = {
     studio_closures?: Record<string, unknown>[];
     reschedule_requests?: Record<string, unknown>[];
     practice_logs?: Record<string, unknown>[];
+    rate_changes?: Record<string, unknown>[];
   };
 };
 
@@ -98,6 +99,7 @@ const OWNED_TABLES = [
   "studio_closures",
   "reschedule_requests",
   "practice_logs",
+  "rate_changes",
 ] as const;
 
 /**
@@ -216,14 +218,15 @@ function withTeacherId(
 async function upsertAll(
   supabase: SupabaseClient,
   table: string,
-  rows: Record<string, unknown>[]
+  rows: Record<string, unknown>[],
+  options?: { ignoreDuplicates: boolean }
 ): Promise<string | null> {
   if (rows.length === 0) return null;
   // Chunk to avoid payload limits
   const chunkSize = 200;
   for (let i = 0; i < rows.length; i += chunkSize) {
     const chunk = rows.slice(i, i + chunkSize);
-    const { error } = await supabase.from(table).upsert(chunk);
+    const { error } = await supabase.from(table).upsert(chunk, options);
     if (error) return `${table}: ${error.message}`;
   }
   return null;
@@ -252,7 +255,12 @@ export async function importStudioExport(
   const t = payload.tables;
   const counts: Record<string, number> = {};
 
-  const steps: { name: string; rows: Record<string, unknown>[] }[] = [
+  const steps: {
+    name: string;
+    rows: Record<string, unknown>[];
+    /** The table takes new rows only; ones already there are left as is. */
+    appendOnly?: boolean;
+  }[] = [
     {
       name: "studio_policies",
       rows: t.studio_policies
@@ -263,6 +271,13 @@ export async function importStudioExport(
     { name: "students", rows: withTeacherId(t.students ?? [], teacherId) },
     { name: "plans", rows: withTeacherId(t.plans ?? [], teacherId) },
     { name: "lesson_slots", rows: withTeacherId(t.lesson_slots ?? [], teacherId) },
+    // Before lessons: with none yet, the rates restored above went in without
+    // being logged as changes, so this log is the whole story.
+    {
+      name: "rate_changes",
+      rows: withTeacherId(t.rate_changes ?? [], teacherId),
+      appendOnly: true,
+    },
     { name: "lessons", rows: withTeacherId(t.lessons ?? [], teacherId) },
     { name: "attendance", rows: t.attendance ?? [] },
     { name: "lesson_notes", rows: t.lesson_notes ?? [] },
@@ -322,7 +337,12 @@ export async function importStudioExport(
   ];
 
   for (const step of steps) {
-    const err = await upsertAll(supabase, step.name, step.rows);
+    const err = await upsertAll(
+      supabase,
+      step.name,
+      step.rows,
+      step.appendOnly ? { ignoreDuplicates: true } : undefined
+    );
     if (err) return { ok: false, error: err };
     counts[step.name] = step.rows.length;
   }

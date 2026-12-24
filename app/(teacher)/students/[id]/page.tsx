@@ -16,6 +16,9 @@ import { StudentNotesEditor } from "@/components/teacher/StudentNotesEditor";
 import { StudentAiSummaryCard } from "@/components/teacher/StudentAiSummaryCard";
 import { StudentLessonNotes } from "@/components/teacher/StudentLessonNotes";
 import { RecentSessionsList } from "@/components/teacher/RecentSessionsList";
+import { formatMoney } from "@/lib/billing";
+import { studentRateHistory } from "@/lib/rate-history";
+import { loadRateChanges } from "@/lib/server/rate-changes";
 import { StudentInfoCard } from "@/components/teacher/StudentInfoCard";
 import { EditableStudentName } from "@/components/teacher/EditableStudentName";
 import { SkillsPanel } from "@/components/teacher/skills/SkillsPanel";
@@ -115,6 +118,7 @@ export default async function StudentDetailPage({
     creditPackages,
     { data: activeSlot },
     { data: practiceLog },
+    rateChanges,
   ] = await Promise.all([
     supabase
       .from("students")
@@ -204,9 +208,23 @@ export default async function StudentDetailPage({
       .gte("practiced_on", addDays(new Date().toISOString().slice(0, 10), -28))
       .order("practiced_on", { ascending: false })
       .order("created_at", { ascending: false }),
+    loadRateChanges(supabase, user.id),
   ]);
 
   if (!student) notFound();
+
+  // What "default" means for this student: the flat rate for their lesson
+  // length when the studio has one, else the hourly rate.
+  const lengthRate = activeSlot
+    ? policy.duration_rate_cents[activeSlot.duration_minutes]
+    : undefined;
+  const perHour = policy.rate_basis === "per_hour" ? "/hr" : "";
+  const defaultRateText =
+    lengthRate !== undefined
+      ? `${formatMoney(lengthRate, policy.currency)} for ${activeSlot?.duration_minutes} min`
+      : policy.default_rate_cents != null
+        ? `${formatMoney(policy.default_rate_cents, policy.currency)}${perHour}`
+        : "not set";
 
   const studentPlans = (studentPlansData ?? []) as unknown as StudentPlanRow[];
   const attendedLessons = (attendedLessonsData ?? []) as unknown as AttendedLessonRow[];
@@ -376,6 +394,28 @@ export default async function StudentDetailPage({
         createdAt={student.created_at}
         initialDefaultRateCents={student.default_rate_cents ?? null}
         initialTravelFeeCents={student.travel_fee_cents ?? null}
+        currency={policy.currency}
+        defaultRateText={defaultRateText}
+        defaultTravelFeeText={
+          policy.travel_fee_cents != null
+            ? formatMoney(policy.travel_fee_cents, policy.currency)
+            : "none"
+        }
+        slotRateText={
+          activeSlot?.rate_cents != null
+            ? `${formatMoney(activeSlot.rate_cents, policy.currency)}${perHour}`
+            : null
+        }
+        rateHistory={studentRateHistory(
+          rateChanges,
+          {
+            id,
+            createdAt: student.created_at,
+            rateCents: student.default_rate_cents ?? null,
+            travelFeeCents: student.travel_fee_cents ?? null,
+          },
+          { currency: policy.currency, rateBasis: policy.rate_basis }
+        )}
       />
 
       <CreditPackagesCard

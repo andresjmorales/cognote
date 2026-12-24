@@ -61,7 +61,23 @@ export const studentUpdateSchema = z.object({
   travelFeeCents: z
     .union([z.number().min(0).max(10_000_000), z.string().max(20), z.null()])
     .optional(),
+  /** First lesson date a rate in this same request applies to; today if unset. */
+  ratesEffectiveFrom: z
+    .string()
+    .refine(isDateString, "Choose a valid start date")
+    .optional(),
   archived: z.boolean().optional(),
+});
+
+const centsOrNone = z.number().int().min(0).max(10_000_000).nullable().optional();
+
+export const rateImpactSchema = z.object({
+  /** Set for a student's own rates; left out for the studio's. */
+  studentId: z.uuid().optional(),
+  defaultRateCents: centsOrNone,
+  travelFeeCents: centsOrNone,
+  durationRateCents: z.record(z.string(), z.number().min(0)).optional(),
+  rateBasis: z.enum(["per_hour", "per_lesson"]).optional(),
 });
 
 // ── Families / guardians ────────────────────────────────────────────────────

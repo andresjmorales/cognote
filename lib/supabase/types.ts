@@ -111,6 +111,8 @@ export interface Database {
           practice_start_date?: string | null;
           default_rate_cents?: number | null;
           travel_fee_cents?: number | null;
+          /** Write-only: start date for a rate change in this update. */
+          rates_effective_from?: string | null;
           archived_at?: string | null;
           created_at?: string;
         };
@@ -124,6 +126,8 @@ export interface Database {
           practice_start_date?: string | null;
           default_rate_cents?: number | null;
           travel_fee_cents?: number | null;
+          /** Write-only: start date for a rate change in this update. */
+          rates_effective_from?: string | null;
           archived_at?: string | null;
         };
       };
@@ -246,6 +250,8 @@ export interface Database {
           default_rate_cents?: number | null;
           duration_rate_cents?: Json;
           travel_fee_cents?: number | null;
+          /** Write-only: start date for a rate change in this update. */
+          rates_effective_from?: string | null;
           rate_basis?: RateBasis;
           currency?: string;
           invoice_cadence?: InvoiceCadence;
@@ -296,6 +302,8 @@ export interface Database {
           default_rate_cents?: number | null;
           duration_rate_cents?: Json;
           travel_fee_cents?: number | null;
+          /** Write-only: start date for a rate change in this update. */
+          rates_effective_from?: string | null;
           rate_basis?: RateBasis;
           currency?: string;
           invoice_cadence?: InvoiceCadence;
@@ -322,6 +330,32 @@ export interface Database {
           practice_log_enabled?: boolean;
           streak_count_practice_log?: boolean;
         };
+      };
+      rate_changes: {
+        Row: {
+          id: string;
+          teacher_id: string;
+          student_id: string | null;
+          slot_id: string | null;
+          field: string;
+          old_value: Json;
+          new_value: Json;
+          effective_from: string;
+          changed_at: string;
+        };
+        /** Written by triggers and by a studio import; never updated. */
+        Insert: {
+          id?: string;
+          teacher_id: string;
+          student_id?: string | null;
+          slot_id?: string | null;
+          field: string;
+          old_value: Json;
+          new_value: Json;
+          effective_from: string;
+          changed_at?: string;
+        };
+        Update: never;
       };
       lesson_slots: {
         Row: {
@@ -591,7 +625,9 @@ export interface Database {
             | "event_rsvp"
             | "welcome"
             | "invoice_drafts_ready"
-            | "family_intake";
+            | "family_intake"
+            | "reschedule_request"
+            | "attendance_unmarked";
           title: string;
           body: string;
           href: string | null;
@@ -607,7 +643,9 @@ export interface Database {
             | "event_rsvp"
             | "welcome"
             | "invoice_drafts_ready"
-            | "family_intake";
+            | "family_intake"
+            | "reschedule_request"
+            | "attendance_unmarked";
           title: string;
           body?: string;
           href?: string | null;

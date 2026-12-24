@@ -71,6 +71,10 @@ export async function PUT(
             ? null
             : Math.max(0, Math.round(Number(body.travelFeeCents))),
       }),
+      // Consumed by the database's rate-history trigger; never stored.
+      ...(body.ratesEffectiveFrom !== undefined && {
+        rates_effective_from: body.ratesEffectiveFrom,
+      }),
       ...(body.archived !== undefined && {
         archived_at: body.archived ? new Date().toISOString() : null,
       }),

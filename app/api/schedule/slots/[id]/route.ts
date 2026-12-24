@@ -260,7 +260,8 @@ export async function PUT(
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  // A rate change doesn't touch lessons (rates resolve at billing time).
+  // A rate change doesn't touch lessons: a database trigger dates it from
+  // today, and billing uses the rate in effect on each lesson's date.
   const affectsLessons = [
     "day_of_week",
     "start_time",

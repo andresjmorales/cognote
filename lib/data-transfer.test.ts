@@ -124,6 +124,32 @@ describe("importStudioExport", () => {
     expect(upserts.event_rsvps).toHaveLength(1);
   });
 
+  it("restores the rate history before the lessons it prices", async () => {
+    const order: string[] = [];
+    const upserts: Record<string, unknown[]> = {};
+    const payload = payloadWithVersion(DATA_EXPORT_VERSION);
+    payload.tables.studio_policies = { default_rate_cents: 6000 };
+    payload.tables.lessons = [{ id: "l1" }];
+    payload.tables.rate_changes = [{ id: "rc1", teacher_id: "someone-else" }];
+    const stub = stubSupabase(upserts) as unknown as { from: (t: string) => unknown };
+    const from = stub.from.bind(stub);
+    stub.from = (table: string) => {
+      order.push(table);
+      return from(table);
+    };
+
+    const result = await importStudioExport(
+      stub as unknown as Parameters<typeof importStudioExport>[0],
+      teacherId,
+      payload
+    );
+
+    expect(result.ok).toBe(true);
+    expect(upserts.rate_changes).toEqual([{ id: "rc1", teacher_id: teacherId }]);
+    // The database only logs a rate change once lessons exist.
+    expect(order).toEqual(["studio_policies", "rate_changes", "lessons"]);
+  });
+
   it("keeps the account's saved keys when restoring its own export", async () => {
     const upserts: Record<string, unknown[]> = {};
     const payload = payloadWithVersion(DATA_EXPORT_VERSION);

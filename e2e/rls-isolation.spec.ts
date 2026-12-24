@@ -75,6 +75,7 @@ test.describe("RLS tenant isolation", () => {
       "studio_closures",
       "reschedule_requests",
       "practice_logs",
+      "rate_changes",
     ]) {
       const { data, error } = await teacherB.from(table).select("*").limit(5);
       expect(error, `${table}: unexpected error`).toBeNull();
@@ -105,6 +106,27 @@ test.describe("RLS tenant isolation", () => {
       minutes: 1,
     });
     expect(logged.error).not.toBeNull();
+    const rate = await teacherB.from("rate_changes").insert({
+      teacher_id: SEED_TEACHER_ID,
+      field: "studio_rate",
+      old_value: 1,
+      new_value: 2,
+      effective_from: "2000-01-01",
+    });
+    expect(rate.error).not.toBeNull();
+  });
+
+  test("rate history can't be rewritten, even by its own teacher", async () => {
+    const update = await teacherA
+      .from("rate_changes")
+      .update({ new_value: 1 })
+      .eq("teacher_id", SEED_TEACHER_ID);
+    expect(update.error).not.toBeNull();
+    const removal = await teacherA
+      .from("rate_changes")
+      .delete()
+      .eq("teacher_id", SEED_TEACHER_ID);
+    expect(removal.error).not.toBeNull();
   });
 
   test("no signed-in teacher can use the server-only parts", async () => {

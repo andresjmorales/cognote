@@ -12,7 +12,8 @@ export type NotificationType =
   | "welcome"
   | "invoice_drafts_ready"
   | "family_intake"
-  | "reschedule_request";
+  | "reschedule_request"
+  | "attendance_unmarked";
 
 export async function createTeacherNotification(
   supabase: SupabaseClient,
@@ -75,8 +76,9 @@ export async function createTeacherNotification(
       ? policy.notify_email_portal_cancel
       : args.type === "invoice_paid"
         ? policy.notify_email_invoice_paid
-        : args.type === "invoice_drafts_ready"
-          ? // Drafts-ready rides the studio's existing billing email preference:
+        : args.type === "invoice_drafts_ready" ||
+            args.type === "attendance_unmarked"
+          ? // Drafts-ready (and the attendance nudge before it) rides the studio's existing billing email preference:
             // without an email a teacher with no push subscription is never
             // told the drafts exist. A dedicated column would need a migration
             // plus a form field; reusing the billing one is honest about it.
