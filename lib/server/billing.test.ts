@@ -150,6 +150,16 @@ function lessonRow(
   };
 }
 
+function periodInvoice(status: "draft" | "sent" | "paid") {
+  return {
+    id: "invoice-old",
+    guardian_id: "guardian-1",
+    status,
+    created_at: "2026-09-01T15:00:00Z",
+    stripe_checkout_session_id: null,
+  };
+}
+
 function writes(calls: Call[], table: string, op: Call["op"]): Call[] {
   return calls.filter((c) => c.table === table && c.op === op);
 }
@@ -329,6 +339,8 @@ describe("createDraftInvoices", () => {
             code: "23505",
           },
         },
+        // The first family's live invoice is gone again by the time it is read.
+        { data: [] },
         { data: { id: "invoice-2" } },
       ],
     });
@@ -437,6 +449,8 @@ describe("previewPeriodDrafts", () => {
     const { client } = stubSupabase({
       invoice_items: [{ data: [] }, { data: [] }],
       lessons: [
+        // The unmarked-lessons read goes out first.
+        { data: [] },
         {
           data: [
             lessonRow("lesson-1"),
@@ -470,6 +484,185 @@ describe("previewPeriodDrafts", () => {
       { studentId: "solo-a", studentName: "Abe", lessonCount: 1 },
       { studentId: "solo-b", studentName: "Bea", lessonCount: 2 },
     ]);
+  });
+
+  it("reports unmarked past lessons, and says where late ones will go", async () => {
+    const { client, calls } = stubSupabase({
+      invoice_items: [{ data: [] }, { data: [] }],
+      lessons: [
+        { data: [{ ...lessonRow("lesson-9"), attendance: [] }, lessonRow("lesson-1")] },
+        { data: [{ ...lessonRow("lesson-9"), attendance: [] }, lessonRow("lesson-1")] },
+      ],
+      invoices: [{ data: [periodInvoice("draft")] }],
+    });
+
+    const preview = await previewPeriodDrafts(
+      client,
+      TEACHER_ID,
+      PERIOD_START,
+      PERIOD_END,
+      POLICY
+    );
+
+    expect(preview.unmarkedLessons).toEqual([
+      {
+        lessonId: "lesson-9",
+        studentId: "student-1",
+        studentName: "Ada",
+        lessonDate: "2026-08-05",
+      },
+    ]);
+    expect(preview.drafts).toHaveLength(1);
+    expect(preview.drafts[0].existingInvoice).toBe("draft");
+    const read = calls.find((c) => c.table === "invoices");
+    expect(read?.eq).toContainEqual(["source", "lessons"]);
+    expect(read?.in).toContainEqual(["status", ["draft", "sent", "paid"]]);
+  });
+});
+
+describe("lessons marked after the period was invoiced", () => {
+  const DUPLICATE = {
+    data: null,
+    error: { message: "duplicate key value", code: "23505" },
+  };
+  const run = (
+    client: SupabaseClient,
+    opts: { start?: string; end?: string; skipAlreadyDrafted?: boolean } = {}
+  ) =>
+    createDraftInvoices(
+      client,
+      TEACHER_ID,
+      opts.start ?? PERIOD_START,
+      opts.end ?? PERIOD_END,
+      POLICY,
+      { skipAlreadyDrafted: opts.skipAlreadyDrafted }
+    );
+
+  it("adds them to the family's draft, keeping the lines it has", async () => {
+    const { client, calls } = stubSupabase({
+      invoice_items: [
+        { data: [] },
+        { data: [] },
+        // Re-read before writing: lesson lines, travel lines, this draft.
+        { data: [] },
+        { data: [] },
+        { data: [{ amount_cents: 1234, sort_order: 0 }] },
+      ],
+      lessons: [{ data: [lessonRow("lesson-late")] }],
+      invoices: [
+        DUPLICATE,
+        { data: [periodInvoice("draft")] },
+        { data: [{ id: "invoice-old" }] },
+      ],
+    });
+
+    const result = await run(client);
+
+    expect(result).toMatchObject({
+      created: [],
+      updated: ["invoice-old"],
+      notInvoiced: [],
+    });
+    expect(writes(calls, "invoice_items", "delete")).toHaveLength(0);
+    expect(writes(calls, "invoice_items", "insert")[0].payload).toEqual([
+      expect.objectContaining({
+        invoice_id: "invoice-old",
+        lesson_id: "lesson-late",
+        sort_order: 1,
+      }),
+    ]);
+    const update = writes(calls, "invoices", "update")[0];
+    expect(update.payload).toMatchObject({
+      subtotal_cents: 7234,
+      stripe_checkout_url: null,
+    });
+    expect(update.eq).toContainEqual(["status", "draft"]);
+  });
+
+  it("does not add a lesson another run has just invoiced", async () => {
+    const { client, calls } = stubSupabase({
+      invoice_items: [
+        { data: [] },
+        { data: [] },
+        { data: [{ id: "i", lesson_id: "lesson-1", invoices: { id: "invoice-old" } }] },
+        { data: [] },
+        { data: [{ amount_cents: 6000, sort_order: 0 }] },
+      ],
+      lessons: [{ data: [lessonRow("lesson-1")] }],
+      invoices: [DUPLICATE, { data: [periodInvoice("draft")] }],
+    });
+
+    const result = await run(client);
+
+    expect(result).toMatchObject({ created: [], updated: [], notInvoiced: [] });
+    expect(writes(calls, "invoice_items", "insert")).toHaveLength(0);
+  });
+
+  it("adds no line when the draft was sent in the meantime", async () => {
+    const { client, calls } = stubSupabase({
+      invoice_items: [
+        { data: [] },
+        { data: [] },
+        { data: [] },
+        { data: [] },
+        { data: [{ amount_cents: 1234, sort_order: 0 }] },
+      ],
+      lessons: [{ data: [lessonRow("lesson-late")] }],
+      invoices: [DUPLICATE, { data: [periodInvoice("draft")] }, { data: [] }],
+    });
+
+    const result = await run(client);
+
+    expect(result.error).toMatch(/just sent/);
+    expect(writes(calls, "invoice_items", "insert")).toHaveLength(0);
+  });
+
+  it("puts them on a second invoice when the first was sent", async () => {
+    const { client, calls } = stubSupabase({
+      invoice_items: [{ data: [] }, { data: [] }, { error: null }],
+      lessons: [{ data: [lessonRow("lesson-late")] }],
+      invoices: [
+        DUPLICATE,
+        { data: [periodInvoice("sent")] },
+        { data: { id: "invoice-2" } },
+      ],
+    });
+
+    const result = await run(client);
+
+    expect(result.created).toEqual(["invoice-2"]);
+    expect(writes(calls, "invoices", "insert")[1].payload).toMatchObject({
+      guardian_id: "guardian-1",
+      // Dated by the lessons, since the period itself is taken.
+      period_start: "2026-08-05",
+      period_end: "2026-08-05",
+      subtotal_cents: 6000,
+    });
+  });
+
+  it("reports the family when even that day is already on a sent invoice", async () => {
+    const { client } = stubSupabase({
+      invoice_items: [{ data: [] }, { data: [] }],
+      lessons: [{ data: [lessonRow("lesson-late")] }],
+      invoices: [DUPLICATE, { data: [periodInvoice("sent")] }],
+    });
+
+    const result = await run(client, { start: "2026-08-05", end: "2026-08-05" });
+
+    expect(result).toMatchObject({ created: [], notInvoiced: ["guardian-1"] });
+  });
+
+  it("leaves the cron's skip alone", async () => {
+    const { client, calls } = stubSupabase({
+      invoice_items: [{ data: [] }, { data: [] }],
+      lessons: [{ data: [lessonRow("lesson-late")] }],
+      invoices: [{ data: [] }, DUPLICATE],
+    });
+
+    const result = await run(client, { skipAlreadyDrafted: true });
+
+    expect(result).toMatchObject({ created: [], updated: [], notInvoiced: [] });
+    expect(calls.filter((c) => c.table === "invoices")).toHaveLength(2);
   });
 });
 

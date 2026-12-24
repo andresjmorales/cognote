@@ -21,6 +21,7 @@ import {
   daysOverdue,
   invoiceBalance,
   invoiceDueAt,
+  attendanceNudgePeriod,
   shouldDraftInvoicesOn,
   type AgingInvoice,
   type BillableLessonInput,
@@ -786,6 +787,23 @@ describe("agingBuckets", () => {
     );
     expect(buckets.totalCents).toBe(700);
     expect(buckets.overdueCents).toBe(600);
+  });
+});
+
+describe("attendanceNudgePeriod", () => {
+  it("covers the month so far, on its last day only", () => {
+    expect(attendanceNudgePeriod("2026-08-31")).toEqual({
+      start: "2026-08-01",
+      end: "2026-08-31",
+    });
+    expect(attendanceNudgePeriod("2026-08-30")).toBeNull();
+    expect(attendanceNudgePeriod("2026-09-01")).toBeNull();
+  });
+
+  it("knows how long February is", () => {
+    expect(attendanceNudgePeriod("2027-02-28")?.start).toBe("2027-02-01");
+    expect(attendanceNudgePeriod("2028-02-28")).toBeNull();
+    expect(attendanceNudgePeriod("2028-02-29")?.end).toBe("2028-02-29");
   });
 });
 

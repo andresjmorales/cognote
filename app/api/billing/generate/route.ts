@@ -11,7 +11,9 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
  * Body: { periodStart, periodEnd, commit?: boolean }
  *
  * Lessons already on a draft/sent/paid invoice are skipped (no double-billing).
- * Voided invoices free their lessons for a new generate. Billable lessons a
+ * Voided invoices free their lessons for a new generate. Lessons marked after
+ * a family's invoice for the period was made join that draft, or go on a
+ * second invoice when it was already sent. Billable lessons a
  * prepaid package covers use a credit instead of a line; on commit those
  * credits are recorded even for families with no invoice.
  */
@@ -48,6 +50,7 @@ export async function POST(req: NextRequest) {
         totalCents: preview.totalCents,
         skippedAlreadyInvoiced: preview.skippedAlreadyInvoiced,
         noFamilyLessons: preview.noFamilyLessons,
+        unmarkedLessons: preview.unmarkedLessons,
         creditsToUse: preview.creditsToUse,
       });
     }
@@ -58,15 +61,27 @@ export async function POST(req: NextRequest) {
     if (result.error) {
       return NextResponse.json({ error: result.error }, { status: 500 });
     }
-    if (result.created.length === 0 && result.creditsUsed > 0) {
+    const count = result.created.length + result.updated.length;
+    if (count === 0 && result.notInvoiced.length > 0) {
+      return NextResponse.json(
+        {
+          error:
+            "These lessons are on days that already have a sent invoice. Add them by hand to another draft, or void that invoice and generate again.",
+        },
+        { status: 409 }
+      );
+    }
+    if (count === 0 && result.creditsUsed > 0) {
       return NextResponse.json({
         created: [],
+        updated: [],
+        notInvoiced: [],
         count: 0,
         skippedAlreadyInvoiced: result.skippedAlreadyInvoiced,
         creditsUsed: result.creditsUsed,
       });
     }
-    if (result.created.length === 0) {
+    if (count === 0) {
       return NextResponse.json(
         {
           error:
@@ -79,7 +94,9 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({
       created: result.created,
-      count: result.created.length,
+      updated: result.updated,
+      notInvoiced: result.notInvoiced,
+      count,
       skippedAlreadyInvoiced: result.skippedAlreadyInvoiced,
       creditsUsed: result.creditsUsed,
     });

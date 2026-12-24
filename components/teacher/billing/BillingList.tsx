@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { formatMoney } from "@/lib/billing";
+import { formatCalendarDate, formatMoney } from "@/lib/billing";
+import { startOfWeek } from "@/lib/schedule";
 import type { NoFamilyStudentLessons } from "@/lib/server/billing";
+import type { UnmarkedLesson } from "@/lib/server/unmarked-lessons";
 
 const inputClass =
   "px-3 py-2 rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm";
@@ -17,6 +19,7 @@ interface PreviewDraft {
   subtotalCents: number;
   missingRateCount: number;
   creditedLessonCount: number;
+  existingInvoice: "draft" | "sent" | null;
   items: { description: string; amountCents: number; missingRate: boolean }[];
 }
 
@@ -41,6 +44,7 @@ export function GenerateInvoicesModal({
     totalCents: number;
     skippedAlreadyInvoiced: number;
     noFamilyLessons: NoFamilyStudentLessons[];
+    unmarkedLessons: UnmarkedLesson[];
     creditsToUse: number;
   } | null>(null);
 
@@ -68,6 +72,7 @@ export function GenerateInvoicesModal({
       totalCents: data.totalCents,
       skippedAlreadyInvoiced: data.skippedAlreadyInvoiced ?? 0,
       noFamilyLessons: data.noFamilyLessons ?? [],
+      unmarkedLessons: data.unmarkedLessons ?? [],
       creditsToUse: data.creditsToUse ?? 0,
     });
   }
@@ -84,6 +89,17 @@ export function GenerateInvoicesModal({
     setBusy(false);
     if (!res.ok) {
       setError(data.error ?? "Failed to create invoices");
+      return;
+    }
+    if (data.notInvoiced?.length > 0) {
+      const names = (preview?.drafts ?? [])
+        .filter((d) => data.notInvoiced.includes(d.guardianId))
+        .map((d) => d.familyName);
+      setPreview(null);
+      setError(
+        `The other invoices were saved, but not ${names.join(", ")}: those days already have a sent invoice. Add the lessons by hand to another draft.`
+      );
+      router.refresh();
       return;
     }
     onClose();
@@ -138,6 +154,9 @@ export function GenerateInvoicesModal({
 
         {preview && (
           <div className="space-y-3 mb-4">
+            {preview.unmarkedLessons.length > 0 && (
+              <UnmarkedLessonsNote lessons={preview.unmarkedLessons} />
+            )}
             {preview.skippedAlreadyInvoiced > 0 && (
               <p className="text-xs text-muted bg-surface-dim rounded-lg px-3 py-2">
                 Skipping {preview.skippedAlreadyInvoiced} lesson
@@ -211,6 +230,13 @@ export function GenerateInvoicesModal({
                       <span>{d.familyName}</span>
                       <span>{formatMoney(d.subtotalCents, currency)}</span>
                     </div>
+                    {d.existingInvoice && (
+                      <p className="text-xs text-muted mb-1">
+                        {d.existingInvoice === "draft"
+                          ? "Will be added to this family's draft for the period"
+                          : "This family's invoice was already sent, so these go on a second one"}
+                      </p>
+                    )}
                     {d.creditedLessonCount > 0 && (
                       <p className="text-xs text-muted mb-1">
                         {d.creditedLessonCount} lesson
@@ -242,13 +268,56 @@ export function GenerateInvoicesModal({
                   onClick={commit}
                   disabled={busy || preview.drafts.length === 0}
                 >
-                  {busy ? "Creating..." : "Create draft invoices"}
+                  {busy
+                    ? "Creating..."
+                    : preview.drafts.every((d) => d.existingInvoice === "draft")
+                      ? "Add to drafts"
+                      : "Create draft invoices"}
                 </Button>
               </>
             )}
           </div>
         )}
       </Card>
+    </div>
+  );
+}
+
+/** Past lessons billing leaves out until someone marks attendance. */
+function UnmarkedLessonsNote({ lessons }: { lessons: UnmarkedLesson[] }) {
+  const byStudent = new Map<string, { name: string; dates: string[] }>();
+  for (const lesson of lessons) {
+    const entry = byStudent.get(lesson.studentId) ?? {
+      name: lesson.studentName,
+      dates: [],
+    };
+    entry.dates.push(lesson.lessonDate);
+    byStudent.set(lesson.studentId, entry);
+  }
+  return (
+    <div className="text-xs border border-warning/30 bg-warning/5 rounded-lg px-3 py-2">
+      <p className="font-medium mb-1">
+        Not included: {lessons.length} past lesson
+        {lessons.length === 1 ? " has" : "s have"} no attendance
+      </p>
+      <ul className="text-muted mb-1">
+        {[...byStudent].map(([studentId, { name, dates }]) => (
+          <li key={studentId}>
+            {name} ·{" "}
+            <Link
+              href={`/schedule?week=${startOfWeek(dates[0])}`}
+              className="underline hover:text-foreground"
+            >
+              {dates.length === 1
+                ? formatCalendarDate(dates[0])
+                : `${dates.length} lessons from ${formatCalendarDate(dates[0])}`}
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <p className="text-muted">
+        Mark them on the schedule, then preview again.
+      </p>
     </div>
   );
 }

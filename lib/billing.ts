@@ -48,6 +48,8 @@ export interface BillableLessonInput {
 export interface InvoiceItemDraft {
   kind: Exclude<InvoiceItemKind, "credit_package">;
   lessonId: string;
+  /** YYYY-MM-DD, studio-local. */
+  lessonDate: string;
   studentId: string;
   guardianId: string;
   description: string;
@@ -290,6 +292,7 @@ export function deriveInvoiceItems(
         items.push({
           kind: "travel",
           lessonId: lesson.lessonId,
+          lessonDate: lesson.lessonDate,
           studentId: lesson.studentId,
           guardianId: lesson.guardianId,
           description: `Travel fee - ${lesson.studentName}, ${when}`,
@@ -333,6 +336,7 @@ function lessonItem(
   return {
     kind: "lesson",
     lessonId: lesson.lessonId,
+    lessonDate: lesson.lessonDate,
     studentId: lesson.studentId,
     guardianId,
     description: `${label}${makeup} - ${lesson.studentName}, ${when} (${lesson.durationMinutes} min${rateNote})`,
@@ -564,6 +568,19 @@ export function agingBuckets(
 export function shouldDraftInvoicesOn(todayLocal: string): boolean {
   const day = Number(todayLocal.split("-")[2]);
   return Number.isInteger(day) && day >= 1 && day <= 3;
+}
+
+/**
+ * On the last day of a month, the period the invoice-drafts cron bills the
+ * next day; null on every other day. That is the last chance to mark
+ * attendance before the drafts are made.
+ */
+export function attendanceNudgePeriod(
+  todayLocal: string // YYYY-MM-DD
+): { start: string; end: string } | null {
+  const [y, m, d] = todayLocal.split("-").map(Number);
+  if (d !== new Date(Date.UTC(y, m, 0)).getUTCDate()) return null;
+  return { start: `${todayLocal.slice(0, 7)}-01`, end: todayLocal };
 }
 
 /**

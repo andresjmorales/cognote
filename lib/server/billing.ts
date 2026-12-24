@@ -15,8 +15,16 @@ import {
 import { loadCreditInputs, recordRedemptions } from "@/lib/server/credits";
 import type { StudioPolicy } from "@/lib/schedule";
 import { oneToOne } from "@/lib/schedule";
-import type { AttendanceStatus } from "@/lib/supabase/types";
+import type { AttendanceStatus, InvoiceStatus } from "@/lib/supabase/types";
+import {
+  CLEARED_CHECKOUT_LINK,
+  expireStaleCheckoutLink,
+} from "@/lib/server/checkout-link";
 import { fetchAllRows } from "@/lib/server/fetch-all";
+import {
+  loadUnmarkedLessons,
+  type UnmarkedLesson,
+} from "@/lib/server/unmarked-lessons";
 
 interface LessonRow {
   id: string;
@@ -300,9 +308,253 @@ export interface DraftInvoiceSummary {
 
 export interface CreateDraftInvoicesResult {
   created: string[];
+  /** Existing drafts for the same family and period that gained lessons. */
+  updated: string[];
+  /** Families whose lessons could not be put on any invoice. */
+  notInvoiced: string[];
   skippedAlreadyInvoiced: number;
   creditsUsed: number;
   error?: string;
+}
+
+interface PeriodInvoice {
+  id: string;
+  guardian_id: string;
+  status: InvoiceStatus;
+  created_at: string;
+  stripe_checkout_session_id: string | null;
+}
+
+/**
+ * The live lesson invoice each family already has for exactly this period.
+ * The database allows one, so lessons marked after it was made need another
+ * home (see placeLateLessons).
+ */
+async function loadPeriodInvoices(
+  supabase: SupabaseClient,
+  teacherId: string,
+  periodStart: string,
+  periodEnd: string,
+  guardianIds: string[]
+): Promise<Map<string, PeriodInvoice>> {
+  if (guardianIds.length === 0) return new Map();
+  const { data, error } = await supabase
+    .from("invoices")
+    .select("id, guardian_id, status, created_at, stripe_checkout_session_id")
+    .eq("teacher_id", teacherId)
+    .eq("source", "lessons")
+    .eq("period_start", periodStart)
+    .eq("period_end", periodEnd)
+    .in("guardian_id", guardianIds)
+    .in("status", ["draft", "sent", "paid"]);
+  if (error) throw new Error(error.message);
+  return new Map(
+    ((data ?? []) as PeriodInvoice[]).map((row) => [row.guardian_id, row])
+  );
+}
+
+function invoiceItemRows(
+  invoiceId: string,
+  items: InvoiceItemDraft[],
+  firstSortOrder = 0
+) {
+  return items.map((item, idx) => ({
+    invoice_id: invoiceId,
+    lesson_id: item.lessonId,
+    kind: item.kind,
+    description: item.description,
+    quantity: item.quantity,
+    unit_cents: item.unitCents,
+    amount_cents: item.amountCents,
+    sort_order: firstSortOrder + idx,
+  }));
+}
+
+type InsertInvoiceResult =
+  | { ok: true; id: string }
+  | { ok: false; duplicate: true }
+  | { ok: false; duplicate: false; error: string };
+
+/** One draft with its lines, or nothing at all. */
+async function insertDraftInvoice(
+  supabase: SupabaseClient,
+  args: {
+    teacherId: string;
+    guardianId: string;
+    periodStart: string;
+    periodEnd: string;
+    currency: string;
+    items: InvoiceItemDraft[];
+  }
+): Promise<InsertInvoiceResult> {
+  const { data: invoice, error } = await supabase
+    .from("invoices")
+    .insert({
+      teacher_id: args.teacherId,
+      guardian_id: args.guardianId,
+      period_start: args.periodStart,
+      period_end: args.periodEnd,
+      status: "draft",
+      source: "lessons",
+      subtotal_cents: sumAmountCents(args.items),
+      currency: args.currency,
+    })
+    .select("id")
+    .single();
+  if (error?.code === "23505") return { ok: false, duplicate: true };
+  if (error || !invoice) {
+    return {
+      ok: false,
+      duplicate: false,
+      error: error?.message ?? "Failed to create invoice",
+    };
+  }
+
+  const { error: itemsError } = await supabase
+    .from("invoice_items")
+    .insert(invoiceItemRows(invoice.id, args.items));
+  if (itemsError) {
+    await supabase.from("invoices").delete().eq("id", invoice.id);
+    return { ok: false, duplicate: false, error: itemsError.message };
+  }
+  return { ok: true, id: invoice.id };
+}
+
+/** An empty draft this young is another run's, still waiting for its lines. */
+const IN_FLIGHT_DRAFT_MS = 60_000;
+
+/** Add lines to a draft, leaving the ones it has (and any edits) alone. */
+async function appendToDraft(
+  supabase: SupabaseClient,
+  teacherId: string,
+  invoice: PeriodInvoice,
+  items: InvoiceItemDraft[]
+): Promise<{ added: boolean; error?: string }> {
+  // Re-read what is invoiced now: a run at the same moment may have just
+  // written these same lessons.
+  const [lessonIds, travelIds, { data: existing, error }] = await Promise.all([
+    getInvoicedLessonIds(supabase, teacherId),
+    getInvoicedLessonIds(supabase, teacherId, { kind: "travel" }),
+    supabase
+      .from("invoice_items")
+      .select("amount_cents, sort_order")
+      .eq("invoice_id", invoice.id),
+  ]);
+  if (error) return { added: false, error: error.message };
+  const lines = (existing ?? []) as { amount_cents: number; sort_order: number }[];
+  if (
+    lines.length === 0 &&
+    Date.now() - Date.parse(invoice.created_at) < IN_FLIGHT_DRAFT_MS
+  ) {
+    return { added: false };
+  }
+  const fresh = items.filter(
+    (item) => !(item.kind === "travel" ? travelIds : lessonIds).has(item.lessonId)
+  );
+  if (fresh.length === 0) return { added: false };
+
+  // Total first, and only while it is still a draft: if the invoice was sent
+  // a moment ago this changes nothing and no line is added to it.
+  const oldTotal = lines.reduce((sum, line) => sum + line.amount_cents, 0);
+  const { data: updated, error: updateError } = await supabase
+    .from("invoices")
+    .update({
+      subtotal_cents: oldTotal + sumAmountCents(fresh),
+      // A pay link made before this charges the old total; retire it.
+      ...CLEARED_CHECKOUT_LINK,
+    })
+    .eq("id", invoice.id)
+    .eq("teacher_id", teacherId)
+    .eq("status", "draft")
+    .select("id");
+  if (updateError) return { added: false, error: updateError.message };
+  if (!updated?.length) {
+    return { added: false, error: "That invoice was just sent. Preview again." };
+  }
+
+  const nextSortOrder =
+    lines.reduce((max, line) => Math.max(max, line.sort_order), -1) + 1;
+  const { error: itemsError } = await supabase
+    .from("invoice_items")
+    .insert(invoiceItemRows(invoice.id, fresh, nextSortOrder));
+  if (itemsError) {
+    await supabase
+      .from("invoices")
+      .update({ subtotal_cents: oldTotal })
+      .eq("id", invoice.id)
+      .eq("status", "draft");
+    return { added: false, error: itemsError.message };
+  }
+
+  if (invoice.stripe_checkout_session_id) {
+    await expireStaleCheckoutLink(
+      supabase,
+      teacherId,
+      invoice.stripe_checkout_session_id,
+      "late lessons added to a draft"
+    );
+  }
+  return { added: true };
+}
+
+/** First and last lesson date on these lines. */
+function lessonDateSpan(items: InvoiceItemDraft[]): { start: string; end: string } {
+  const dates = items.map((item) => item.lessonDate).sort();
+  return { start: dates[0], end: dates[dates.length - 1] };
+}
+
+type LatePlacement =
+  | { created: string }
+  | { updated: string }
+  | { error: string }
+  /** Another run put them on the draft a moment ago. */
+  | "covered"
+  | null;
+
+/**
+ * Lessons marked after the family's invoice for the period was made. A draft
+ * simply gains them. A sent or paid invoice is frozen, so they go on a second
+ * one, dated by the lessons themselves. Null when neither is possible.
+ */
+async function placeLateLessons(
+  supabase: SupabaseClient,
+  args: {
+    teacherId: string;
+    guardianId: string;
+    periodStart: string;
+    periodEnd: string;
+    currency: string;
+    items: InvoiceItemDraft[];
+  }
+): Promise<LatePlacement> {
+  const { teacherId, guardianId, items } = args;
+  let period = { start: args.periodStart, end: args.periodEnd };
+  const span = lessonDateSpan(items);
+
+  for (;;) {
+    const existing = (
+      await loadPeriodInvoices(supabase, teacherId, period.start, period.end, [
+        guardianId,
+      ])
+    ).get(guardianId);
+    if (existing?.status === "draft") {
+      const result = await appendToDraft(supabase, teacherId, existing, items);
+      if (result.error) return { error: result.error };
+      return result.added ? { updated: existing.id } : "covered";
+    }
+    // Already tried the narrow period, or it is the same one.
+    if (!existing || (period.start === span.start && period.end === span.end)) {
+      return null;
+    }
+    period = span;
+    const inserted = await insertDraftInvoice(supabase, {
+      ...args,
+      periodStart: span.start,
+      periodEnd: span.end,
+    });
+    if (inserted.ok) return { created: inserted.id };
+    if (!inserted.duplicate) return { error: inserted.error };
+  }
 }
 
 /**
@@ -354,6 +606,8 @@ export async function createDraftInvoices(
   if (redemptionError) {
     return {
       created: [],
+      updated: [],
+      notInvoiced: [],
       skippedAlreadyInvoiced,
       creditsUsed: 0,
       error: redemptionError,
@@ -361,71 +615,56 @@ export async function createDraftInvoices(
   }
 
   const created: string[] = [];
-  for (const guardianId of guardianIds) {
-    const lineItems = groups.get(guardianId)!;
-    const { data: invoice, error } = await supabase
-      .from("invoices")
-      .insert({
-        teacher_id: teacherId,
-        guardian_id: guardianId,
-        period_start: periodStart,
-        period_end: periodEnd,
-        status: "draft",
-        source: "lessons",
-        subtotal_cents: sumAmountCents(lineItems),
-        currency: policy.currency,
-      })
-      .select("id")
-      .single();
-
-    if (error?.code === "23505") {
-      // The live-invoice unique index says this family+period was drafted by a
-      // concurrent run between the gate above and this insert. That is the
-      // outcome we wanted, not an error: skip it and carry on.
-      continue;
-    }
-    if (error || !invoice) {
-      return {
-        created,
-        skippedAlreadyInvoiced,
-        creditsUsed: newRedemptions.size,
-        error: error?.message ?? "Failed to create invoice",
-      };
-    }
-
-    const rows = lineItems.map((item, idx) => ({
-      invoice_id: invoice.id,
-      lesson_id: item.lessonId,
-      kind: item.kind,
-      description: item.description,
-      quantity: item.quantity,
-      unit_cents: item.unitCents,
-      amount_cents: item.amountCents,
-      sort_order: idx,
-    }));
-
-    const { error: itemsError } = await supabase.from("invoice_items").insert(rows);
-    if (itemsError) {
-      await supabase.from("invoices").delete().eq("id", invoice.id);
-      return {
-        created,
-        skippedAlreadyInvoiced,
-        creditsUsed: newRedemptions.size,
-        error: itemsError.message,
-      };
-    }
-    created.push(invoice.id);
-  }
-
-  return {
+  const updated: string[] = [];
+  const notInvoiced: string[] = [];
+  const result = (error?: string): CreateDraftInvoicesResult => ({
     created,
+    updated,
+    notInvoiced,
     skippedAlreadyInvoiced,
     creditsUsed: newRedemptions.size,
-  };
+    ...(error !== undefined && { error }),
+  });
+
+  for (const guardianId of guardianIds) {
+    const args = {
+      teacherId,
+      guardianId,
+      periodStart,
+      periodEnd,
+      currency: policy.currency,
+      items: groups.get(guardianId)!,
+    };
+    const inserted = await insertDraftInvoice(supabase, args);
+    if (inserted.ok) {
+      created.push(inserted.id);
+      continue;
+    }
+    if (!inserted.duplicate) return result(inserted.error);
+
+    // The live-invoice unique index says this family+period already has an
+    // invoice. For the cron that is a concurrent run between the gate above
+    // and this insert: the outcome it wanted, so carry on. For the teacher it
+    // also means lessons marked after that invoice was made.
+    if (opts.skipAlreadyDrafted) continue;
+    const placed = await placeLateLessons(supabase, args);
+    if (!placed) notInvoiced.push(guardianId);
+    else if (placed === "covered") continue;
+    else if ("error" in placed) return result(placed.error);
+    else if ("created" in placed) created.push(placed.created);
+    else updated.push(placed.updated);
+  }
+
+  return result();
 }
 
 export interface PreviewPeriodResult {
   drafts: (DraftInvoiceSummary & {
+    /**
+     * Set when the family already has an invoice for this period: these
+     * lessons join it (a draft) or go on a second invoice (sent or paid).
+     */
+    existingInvoice: "draft" | "sent" | null;
     periodStart: string;
     periodEnd: string;
     currency: string;
@@ -434,6 +673,8 @@ export interface PreviewPeriodResult {
   totalCents: number;
   skippedAlreadyInvoiced: number;
   noFamilyLessons: NoFamilyStudentLessons[];
+  /** Past lessons in the period left out because attendance isn't marked. */
+  unmarkedLessons: UnmarkedLesson[];
   creditsToUse: number;
 }
 
@@ -444,17 +685,23 @@ export async function previewPeriodDrafts(
   periodEnd: string,
   policy: StudioPolicy
 ): Promise<PreviewPeriodResult> {
-  const result = await deriveForPeriod(supabase, teacherId, periodStart, periodEnd, policy);
+  const [result, unmarkedLessons] = await Promise.all([
+    deriveForPeriod(supabase, teacherId, periodStart, periodEnd, policy),
+    loadUnmarkedLessons(supabase, teacherId, periodStart, periodEnd),
+  ]);
   const groups = groupItemsByGuardian(result.items);
   const guardianIds = [...groups.keys()];
 
-  const { data: guardians } = guardianIds.length
-    ? await supabase
-        .from("guardians")
-        .select("id, name, family_name")
-        .eq("teacher_id", teacherId)
-        .in("id", guardianIds)
-    : { data: [] };
+  const [{ data: guardians }, periodInvoices] = await Promise.all([
+    guardianIds.length
+      ? supabase
+          .from("guardians")
+          .select("id, name, family_name")
+          .eq("teacher_id", teacherId)
+          .in("id", guardianIds)
+      : { data: [] },
+    loadPeriodInvoices(supabase, teacherId, periodStart, periodEnd, guardianIds),
+  ]);
 
   const nameById = new Map(
     (guardians ?? []).map((g) => [g.id as string, (g.family_name?.trim() || g.name) as string])
@@ -462,8 +709,14 @@ export async function previewPeriodDrafts(
 
   const drafts = guardianIds.map((guardianId) => {
     const items = groups.get(guardianId)!;
+    const existing = periodInvoices.get(guardianId);
     return {
       guardianId,
+      existingInvoice: existing
+        ? existing.status === "draft"
+          ? ("draft" as const)
+          : ("sent" as const)
+        : null,
       familyName: nameById.get(guardianId) ?? "Family",
       periodStart,
       periodEnd,
@@ -480,6 +733,7 @@ export async function previewPeriodDrafts(
     totalCents: drafts.reduce((sum, d) => sum + d.subtotalCents, 0),
     skippedAlreadyInvoiced: result.skippedAlreadyInvoiced,
     noFamilyLessons: result.noFamilyLessons,
+    unmarkedLessons,
     creditsToUse: result.newRedemptions.size,
   };
 }

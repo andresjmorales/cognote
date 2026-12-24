@@ -26,6 +26,8 @@ import {
   oneToOne,
   type SlotRow,
 } from "@/lib/schedule";
+import { loadUnmarkedLessons } from "@/lib/server/unmarked-lessons";
+import { defaultInvoicePeriod, formatCalendarDate } from "@/lib/billing";
 import type { AttendanceStatus } from "@/lib/supabase/types";
 import { DASHBOARD_STUDENT_PREVIEW_LIMIT } from "@/lib/ui-constants";
 
@@ -151,8 +153,11 @@ export default async function DashboardPage() {
     )
   );
 
-  const [{ data: upcomingLessonsData }, { data: recentLessonsData }] =
-    await Promise.all([
+  const [
+    { data: upcomingLessonsData },
+    { data: recentLessonsData },
+    unmarkedLessons,
+  ] = await Promise.all([
       supabase
         .from("lessons")
         .select(
@@ -180,6 +185,13 @@ export default async function DashboardPage() {
         .lte("lesson_date", today)
         .order("starts_at", { ascending: false })
         .limit(12),
+      // This month and last: the lessons an invoice run would still bill.
+      loadUnmarkedLessons(
+        supabase,
+        user.id,
+        defaultInvoicePeriod(today, "monthly").start,
+        today
+      ).catch(() => []),
     ]);
 
   const students = (studentsData ?? []) as unknown as StudentRow[];
@@ -332,31 +344,54 @@ export default async function DashboardPage() {
           <div className="text-xs font-semibold text-muted uppercase tracking-wide mb-2">
             Follow-Up
           </div>
-          {needsNoteLesson ? (
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="font-semibold">
-                  Add notes for{" "}
-                  {oneToOne(needsNoteLesson.students as { name: string }[] | null)?.name ??
-                    "student"}
+          <div className="space-y-3">
+            {unmarkedLessons.length > 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-semibold">
+                    Mark attendance for {unmarkedLessons.length} past lesson
+                    {unmarkedLessons.length === 1 ? "" : "s"}
+                  </div>
+                  <div className="text-sm text-muted">
+                    Since {formatCalendarDate(unmarkedLessons[0].lessonDate)}.
+                    Unmarked lessons are left off invoices.
+                  </div>
                 </div>
-                <div className="text-sm text-muted">
-                  Last marked lesson:{" "}
-                  {formatLessonDate(needsNoteLesson.starts_at, policy.timezone)}
-                </div>
+                <Link
+                  href={`/schedule?week=${startOfWeek(unmarkedLessons[0].lessonDate)}`}
+                  className="text-sm text-primary font-medium hover:underline"
+                >
+                  Mark
+                </Link>
               </div>
-              <Link
-                href={`/schedule?week=${startOfWeek(needsNoteLesson.lesson_date)}`}
-                className="text-sm text-primary font-medium hover:underline"
-              >
-                Add note
-              </Link>
-            </div>
-          ) : (
-            <div className="text-sm text-muted">
-              No marked lessons waiting on notes.
-            </div>
-          )}
+            )}
+            {needsNoteLesson && (
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-semibold">
+                    Add notes for{" "}
+                    {oneToOne(needsNoteLesson.students as { name: string }[] | null)
+                      ?.name ?? "student"}
+                  </div>
+                  <div className="text-sm text-muted">
+                    Last marked lesson:{" "}
+                    {formatLessonDate(needsNoteLesson.starts_at, policy.timezone)}
+                  </div>
+                </div>
+                <Link
+                  href={`/schedule?week=${startOfWeek(needsNoteLesson.lesson_date)}`}
+                  className="text-sm text-primary font-medium hover:underline"
+                >
+                  Add note
+                </Link>
+              </div>
+            )}
+            {unmarkedLessons.length === 0 && !needsNoteLesson && (
+              <div className="text-sm text-muted">
+                No lessons waiting on attendance or notes.
+              </div>
+            )}
+          </div>
         </Card>
       </div>
 

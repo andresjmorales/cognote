@@ -1,10 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { toLocalDateString } from "@/lib/schedule";
-import { defaultInvoicePeriod, shouldDraftInvoicesOn } from "@/lib/billing";
+import {
+  attendanceNudgePeriod,
+  defaultInvoicePeriod,
+  shouldDraftInvoicesOn,
+} from "@/lib/billing";
 import { createDraftInvoices } from "@/lib/server/billing";
 import { createTeacherNotification } from "@/lib/server/notifications";
 import { getPolicy } from "@/lib/server/scheduling";
+import { sendAttendanceNudge } from "@/lib/server/attendance-nudge";
+import { loadUnmarkedLessons } from "@/lib/server/unmarked-lessons";
 import { cronOrigin, authorizeCron } from "@/lib/server/cron";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +21,9 @@ export const maxDuration = 60;
  * for the previous full calendar month. Never sends — the teacher reviews and
  * sends. Safe to run repeatedly: already-invoiced lessons are excluded by the
  * double-billing gate, so a second run creates nothing.
+ *
+ * On the last day of the month it instead tells those studios about lessons
+ * with no attendance, which tomorrow's drafts would leave out.
  */
 export async function GET(req: NextRequest) {
   if (!authorizeCron(req)) {
@@ -42,6 +51,7 @@ export async function GET(req: NextRequest) {
   let processed = 0;
   let createdTotal = 0;
   let skippedNoLessons = 0;
+  let nudged = 0;
 
   for (const row of policyRows ?? []) {
     const teacherId = row.teacher_id as string;
@@ -52,6 +62,19 @@ export async function GET(req: NextRequest) {
       // Inside the try: an invalid `timezone` row makes toLocalDateString throw
       // a RangeError, and one studio's bad setting must not abandon the sweep.
       const todayLocal = toLocalDateString(now, policy.timezone);
+
+      const nudgePeriod = attendanceNudgePeriod(todayLocal);
+      if (nudgePeriod) {
+        const sent = await sendAttendanceNudge(supabase, {
+          teacherId,
+          policy,
+          period: nudgePeriod,
+          origin,
+          now,
+        });
+        if (sent) nudged += 1;
+        continue;
+      }
       if (!shouldDraftInvoicesOn(todayLocal)) continue;
 
       const { start, end } = defaultInvoicePeriod(todayLocal, "monthly");
@@ -75,11 +98,20 @@ export async function GET(req: NextRequest) {
       }
 
       const count = result.created.length;
+      const unmarked = (
+        await loadUnmarkedLessons(supabase, teacherId, start, end, now)
+      ).length;
       await createTeacherNotification(supabase, {
         teacherId,
         type: "invoice_drafts_ready",
         title: `${count} invoice${count === 1 ? "" : "s"} ready to review`,
-        body: `Drafts for ${start} to ${end}. Review and send when you are happy with them.`,
+        body: [
+          `Drafts for ${start} to ${end}. Review and send when you are happy with them.`,
+          unmarked > 0 &&
+            `${unmarked} lesson${unmarked === 1 ? " has" : "s have"} no attendance and ${unmarked === 1 ? "was" : "were"} left out. Mark ${unmarked === 1 ? "it" : "them"}, then generate again to add ${unmarked === 1 ? "it" : "them"}.`,
+        ]
+          .filter(Boolean)
+          .join(" "),
         href: "/billing",
         origin,
         policy,
@@ -96,6 +128,7 @@ export async function GET(req: NextRequest) {
     processed,
     created: createdTotal,
     skippedNoLessons,
+    nudged,
     errors,
   });
 }

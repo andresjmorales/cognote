@@ -591,7 +591,9 @@ export interface Database {
             | "event_rsvp"
             | "welcome"
             | "invoice_drafts_ready"
-            | "family_intake";
+            | "family_intake"
+            | "reschedule_request"
+            | "attendance_unmarked";
           title: string;
           body: string;
           href: string | null;
@@ -607,7 +609,9 @@ export interface Database {
             | "event_rsvp"
             | "welcome"
             | "invoice_drafts_ready"
-            | "family_intake";
+            | "family_intake"
+            | "reschedule_request"
+            | "attendance_unmarked";
           title: string;
           body?: string;
           href?: string | null;
