@@ -182,12 +182,14 @@ INSERT INTO attendance (id, lesson_id, status, notice_at, cancel_note) VALUES
      - interval '48 hours',
    'Soccer tournament — can we make up Friday?');
 
--- Make-up for Liam (upcoming Friday 4pm), linked to the cancel attendance
+-- Make-up for Liam (next Friday 4pm, never today), linked to the cancel attendance.
+-- On a Friday, "today at 4pm" is already past by the afternoon, and tests that
+-- look for an upcoming make-up then fail, so a Friday reset uses next week's.
 INSERT INTO lessons (id, teacher_id, student_id, slot_id, lesson_date, starts_at, duration_minutes, makeup_for) VALUES
   ('70000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001',
    '10000000-0000-0000-0000-000000000002', NULL,
-   CURRENT_DATE + ((12 - EXTRACT(dow FROM CURRENT_DATE)::int) % 7),
-   ((CURRENT_DATE + ((12 - EXTRACT(dow FROM CURRENT_DATE)::int) % 7)) + time '16:00') AT TIME ZONE 'America/Chicago',
+   CURRENT_DATE + ((11 - EXTRACT(dow FROM CURRENT_DATE)::int) % 7 + 1),
+   ((CURRENT_DATE + ((11 - EXTRACT(dow FROM CURRENT_DATE)::int) % 7 + 1)) + time '16:00') AT TIME ZONE 'America/Chicago',
    30,
    '80000000-0000-0000-0000-000000000002');
 
