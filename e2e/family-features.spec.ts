@@ -51,10 +51,12 @@ test.describe("family features", () => {
     await page.getByLabel("Last day (blank for one day)").fill(addDays(40));
     await page.getByRole("button", { name: "Add closure" }).click();
     await page.getByRole("button", { name: "Close these days" }).click();
-    const saved = page.getByRole("status").filter({ hasText: "taken off the schedule" });
-    await expect(saved).toContainText("still on those days");
 
+    // Everything after the closure is saved runs in try, so a failure still
+    // reopens those days instead of leaving later tests on a closed studio.
     try {
+      const saved = page.getByRole("status").filter({ hasText: "taken off the schedule" });
+      await expect(saved).toContainText("still on those days");
       await page.goto(portal);
       await expect(page.getByText(`Studio closed: ${title}`)).toBeVisible();
       await expect(lessons).toHaveCount(1);
@@ -66,13 +68,12 @@ test.describe("family features", () => {
       await expect(lessons).toHaveCount(1);
     } finally {
       await page.goto("/studio");
-      await page
-        .getByRole("listitem")
-        .filter({ hasText: title })
-        .getByRole("button", { name: "Remove" })
-        .click();
-      await page.getByRole("button", { name: "Reopen" }).click();
-      await expect(page.getByText(title)).toHaveCount(0);
+      const closure = page.getByRole("listitem").filter({ hasText: title });
+      if ((await closure.count()) > 0) {
+        await closure.getByRole("button", { name: "Remove" }).click();
+        await page.getByRole("button", { name: "Reopen" }).click();
+        await expect(page.getByText(title)).toHaveCount(0);
+      }
     }
 
     await page.goto(portal);

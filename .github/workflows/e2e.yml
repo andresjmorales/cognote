@@ -64,7 +64,11 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
 
+      # The app is a production build (npm run start), so the service-worker
+      # specs in e2e/pwa.spec.ts can run here instead of skipping.
       - name: Run smoke suite
+        env:
+          PWA_E2E: "1"
         run: npm run test:e2e
 
       - name: Upload Playwright traces on failure
