@@ -1,0 +1,86 @@
+name: Docker image
+
+# Builds the CogNote image and publishes it to GitHub Container Registry:
+#   push to main      -> ghcr.io/andresjmorales/cognote:edge and :sha-<short>
+#   push a v* tag     -> :1.2.3, :1.2 and :latest, for amd64 and arm64
+#   pull request      -> build only (nothing is pushed), when this file changes;
+#                        ci.yml's docker job already builds and starts the image
+#                        on PRs that touch the app or its Docker files
+#
+# The image carries no Supabase project: docker/entrypoint.sh fills in the URL
+# and anon key when the container starts, so one image serves every instance.
+# Login uses the workflow's own GITHUB_TOKEN; no secrets are needed.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/docker-publish.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      # arm64 is built only for release tags: under emulation it takes much
+      # longer than amd64, and main/PR builds don't need it.
+      - name: Pick platforms
+        id: platforms
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "list=linux/amd64,linux/arm64" >> "$GITHUB_OUTPUT"
+          else
+            echo "list=linux/amd64" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-qemu-action@v3
+        if: github.ref_type == 'tag'
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=edge,branch=main
+            type=sha,prefix=sha-,format=short,enable=${{ github.event_name != 'pull_request' }}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=ref,event=pr
+          labels: |
+            org.opencontainers.image.title=CogNote
+            org.opencontainers.image.description=Music studio management with quizzes, flashcards and spaced repetition for students
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ steps.platforms.outputs.list }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

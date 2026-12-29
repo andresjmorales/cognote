@@ -77,17 +77,49 @@ jobs:
         if: steps.filter.outputs.docker == 'true'
         uses: docker/setup-buildx-action@v3
 
+      # Built with no Supabase build-args, exactly like the published image:
+      # the entrypoint fills them in at container start.
       - name: Build image
         if: steps.filter.outputs.docker == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
           push: false
-          build-args: |
-            NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co
-            NEXT_PUBLIC_SUPABASE_ANON_KEY=dummy
+          load: true
+          tags: cognote:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Start the image with runtime Supabase settings
+        if: steps.filter.outputs.docker == 'true'
+        run: |
+          docker run -d --name cognote-ci -p 3000:3000 \
+            -e NEXT_PUBLIC_SUPABASE_URL=https://ci-check.supabase.co \
+            -e NEXT_PUBLIC_SUPABASE_ANON_KEY=ci-check-anon-key \
+            cognote:ci
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:3000/icon/cognote.svg; then
+              echo "app is up"; break
+            fi
+            sleep 2
+          done
+          curl -fsS -o /dev/null http://127.0.0.1:3000/icon/cognote.svg
+          # No sentinel may survive, and the real URL must be in the build output.
+          if docker exec cognote-ci grep -rlF -e cognote-runtime-supabase .next; then
+            echo "::error::Supabase sentinels were not replaced"; exit 1
+          fi
+          docker exec cognote-ci grep -rlqF https://ci-check.supabase.co .next
+
+      - name: Refuse to start without Supabase settings
+        if: steps.filter.outputs.docker == 'true'
+        run: |
+          if docker run --rm cognote:ci true; then
+            echo "::error::container started without NEXT_PUBLIC_SUPABASE_URL"; exit 1
+          fi
+
+      - name: Container logs
+        if: failure() && steps.filter.outputs.docker == 'true'
+        run: docker logs cognote-ci || true
 
   compose:
     runs-on: ubuntu-latest

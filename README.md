@@ -319,6 +319,17 @@ with migrations applied automatically. No cloud accounts needed.
 
    Building the app image needs BuildKit (the Dockerfile uses `RUN --mount=type=cache`); install the `buildx` plugin or `docker compose up --build` fails with a misleading error.
 
+   To skip the build, run the published image instead: set
+   `COGNOTE_IMAGE=ghcr.io/andresjmorales/cognote:latest` in `.env.local`, then
+
+   ```bash
+   docker compose --env-file .env.local pull
+   docker compose --env-file .env.local up -d
+   ```
+
+   Tags: `latest` and versions such as `1.2.3` or `1.2` are releases (amd64 and
+   arm64); `edge` is the newest commit on `main` (amd64 only).
+
    Open <http://localhost:3000> and create the teacher account. New signups are
    auto-confirmed by default (`ENABLE_EMAIL_AUTOCONFIRM=true`) so no mail server
    is needed; the first signup becomes the studio owner.
@@ -342,7 +353,7 @@ with migrations applied automatically. No cloud accounts needed.
 
 `--env-file` is required: Compose substitutes `${...}` build args from it, while `env_file:` only injects the container's runtime environment. Pass it to **every** compose command (`up`, `ps`, `logs`, `stop`, …) — `${VAR:?}` is interpolated at parse time, so bare `docker compose ps` fails without it. Secrets stay in `.env.local` and are never baked into image layers.
 
-`NEXT_PUBLIC_*` values are inlined into the client bundle at **build** time — changing them needs a rebuild (`up -d --build`), not just a restart. By default the app reaches Supabase at `http://supabase.localhost:8000`: browsers resolve `*.localhost` to loopback, and the app container is given an `extra_hosts` entry for the same name. For production, point `SUPABASE_PUBLIC_URL` at a real domain that resolves from both the browser and the server. Migrations run in the one-shot `migrate` service and are tracked in `supabase_migrations.schema_migrations` (the ledger `supabase db push` keeps), so upgrading is `up -d --build`. Full variable reference and further notes live in [docker-compose.example.yml](docker-compose.example.yml).
+The Supabase URL and anon key are written into the image when the container starts (`docker/entrypoint.sh`), so one image serves any Supabase project and changing them only needs `up -d`. The other `NEXT_PUBLIC_*` values are inlined into the client bundle at **build** time — changing them needs a rebuild (`up -d --build`), and the published image leaves them empty (a self-host build). By default the app reaches Supabase at `http://supabase.localhost:8000`: browsers resolve `*.localhost` to loopback, and the app container is given an `extra_hosts` entry for the same name. For production, point `SUPABASE_PUBLIC_URL` at a real domain that resolves from both the browser and the server. Migrations run in the one-shot `migrate` service and are tracked in `supabase_migrations.schema_migrations` (the ledger `supabase db push` keeps), so upgrading is `up -d --build` (or `pull` then `up -d` with the published image). Full variable reference and further notes live in [docker-compose.example.yml](docker-compose.example.yml).
 
 ### Backups and restore
 

@@ -9,6 +9,11 @@
 #   sh docker/supabase/generate-secrets.sh   # paste the output into .env.local
 #   docker compose --env-file .env.local up -d --build
 #
+# Or skip the build and run the published image: set
+# COGNOTE_IMAGE=ghcr.io/andresjmorales/cognote:latest in .env.local, then
+#   docker compose --env-file .env.local pull
+#   docker compose --env-file .env.local up -d
+#
 # Building the app image needs BuildKit (the Dockerfile uses RUN --mount=type=cache);
 # install the buildx plugin or `docker compose up --build` fails with a misleading error.
 #
@@ -230,13 +235,15 @@ services:
 
   app:
     logging: *logging
+    # The image carries no Supabase project: the Supabase URL and anon key
+    # below are written into it when the container starts, so a locally built
+    # image and the published one behave the same. To run the published image
+    # instead of building, set COGNOTE_IMAGE=ghcr.io/andresjmorales/cognote:latest
+    # in .env.local, then `docker compose --env-file .env.local pull` and
+    # `docker compose --env-file .env.local up -d` (no --build).
     build:
       context: .
-      # NEXT_PUBLIC_* are inlined into the client bundle during `next build`,
-      # so they must be present as BUILD args. Changing them needs a rebuild.
-      args:
-        NEXT_PUBLIC_SUPABASE_URL: ${SUPABASE_PUBLIC_URL:?}
-        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${ANON_KEY:?}
+    image: ${COGNOTE_IMAGE:-cognote:local}
     restart: unless-stopped
     depends_on:
       migrate:
