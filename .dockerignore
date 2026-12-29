@@ -11,8 +11,10 @@ node_modules
 .git
 .gitignore
 .github
-# compose stack assets (nginx config, db init SQL) — used by compose, not the build
-docker
+# compose stack assets (nginx config, db init SQL) — used by compose, not the build.
+# The entrypoint is the one file the image needs.
+docker/*
+!docker/entrypoint.sh
 
 # secrets — never bake these into an image
 .env
